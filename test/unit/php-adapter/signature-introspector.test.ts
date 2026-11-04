@@ -38,6 +38,37 @@ class probe {
     public static function stubbed_returns() {
         return \\local_strict\\missing_exporter::get_read_structure();
     }
+    public static function warnings_stub_parameters() {
+        return (object)['keys' => []];
+    }
+    public static function warnings_stub_returns() {
+        return new \\core_external\\external_warnings();
+    }
+    public static function exporter_stub_parameters() {
+        return (object)['keys' => []];
+    }
+    public static function exporter_stub_returns() {
+        return probe_exporter::get_read_structure();
+    }
+    public static function new_stub_parameters() {
+        return (object)['keys' => []];
+    }
+    public static function new_stub_returns() {
+        return new \\local_strict\\missing_structure('Built from a class that does not exist');
+    }
+    public static function side_helper_parameters() {
+        $rules = ['url' => ['type' => 'url', 'message' => new \\lang_string('invalidurl', 'core_competency')]];
+        return (object)['keys' => ['url' => (object)['type' => $rules['url']['type'], 'desc' => 'Link', 'required' => 1]]];
+    }
+    public static function side_helper_returns() {
+        return (object)['type' => 'bool', 'desc' => 'Status', 'required' => 1];
+    }
+}
+
+class probe_exporter extends \\core\\external\\exporter {
+    protected static function define_properties() {
+        return ['id' => ['type' => 'int']];
+    }
 }
 `;
 
@@ -110,6 +141,43 @@ describe('Unit Test: strict signature introspection', () => {
         const [line] = await runBatch(moodleRoot, [item('stubbed', 'local_strict\\external\\probe', 'stubbed')]);
         expect(line.success).toBe(false);
         expect(line.error).toContain('synthetic stubs used: local_strict\\missing_exporter::get_read_structure');
+    });
+
+    it('fails when the signature is built from a synthesized structure class', async () => {
+        const [line] = await runBatch(moodleRoot, [item('warnings', 'local_strict\\external\\probe', 'warnings_stub')]);
+        expect(line.success).toBe(false);
+        expect(line.errorCode).toBe('INTROSPECTION_FAILED');
+        expect(line.error).toContain('synthetic stubs used: core_external\\external_warnings');
+    });
+
+    it('fails when the signature is built by a synthesized exporter', async () => {
+        const [line] = await runBatch(moodleRoot, [item('exporter', 'local_strict\\external\\probe', 'exporter_stub')]);
+        expect(line.success).toBe(false);
+        expect(line.error).toContain('core\\external\\exporter::get_read_structure');
+    });
+
+    it('fails when the signature instantiates a class missing from the codebase', async () => {
+        const [line] = await runBatch(moodleRoot, [item('newstub', 'local_strict\\external\\probe', 'new_stub')]);
+        expect(line.success).toBe(false);
+        expect(line.error).toContain('synthetic stubs used: local_strict\\missing_structure');
+    });
+
+    it('accepts a signature that builds a missing helper class without returning it', async () => {
+        // Mirrors core persistents in Moodle < 4.5, whose property rules hold a lang_string the sandbox does not load.
+        const [line] = await runBatch(moodleRoot, [item('helper', 'local_strict\\external\\probe', 'side_helper')]);
+        expect(line.success).toBe(true);
+        expect(line.signature?.parameters).toEqual({ keys: { url: { type: 'url', desc: 'Link', required: 1 } } });
+    });
+
+    it('flags every service that uses a synthesized structure, not only the first one in the batch', async () => {
+        const lines = await runBatch(moodleRoot, [
+            item('first', 'local_strict\\external\\probe', 'warnings_stub'),
+            item('second', 'local_strict\\external\\probe', 'warnings_stub')
+        ]);
+        expect(lines.map((l) => [l.serviceName, l.success])).toEqual([
+            ['first', false],
+            ['second', false]
+        ]);
     });
 
     it('reports a missing class file as CLASS_NOT_FOUND', async () => {

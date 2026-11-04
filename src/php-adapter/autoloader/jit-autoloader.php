@@ -252,6 +252,7 @@ class JitAutoloader {
         if ($shortName === 'exporter') {
             $code = ($namespace !== '' ? "namespace $namespace;\n" : '') . 'abstract class exporter {
                 public static function get_read_structure() {
+                    \\Didactika\\MoodleClientSchemas\\Autoloader\\JitAutoloader::recordFallbackUsage(self::class . "::get_read_structure");
                     $props = static::define_properties();
                     $keys = [];
                     foreach ($props as $name => $spec) {

@@ -100,13 +100,54 @@ class SignatureIntrospector {
     }
 
     /**
-     * Fails when the extracted signature relied on structures synthesized by the JIT autoloader.
+     * Collects the synthesized classes that nodes of a signature tree are, or extend.
+     * Only what ends up in the signature counts: helpers built on the side are ignored.
      *
+     * @param mixed $node Signature node, array of nodes or scalar.
+     * @param \SplObjectStorage $visited Objects already walked, guarding against cycles.
+     * @return string[] Synthesized class names found in the tree.
+     */
+    public static function collectSyntheticNodeClasses($node, \SplObjectStorage $visited): array {
+        if (is_array($node)) {
+            return self::collectSyntheticChildClasses($node, $visited);
+        }
+        if (!is_object($node) || isset($visited[$node])) {
+            return [];
+        }
+        $visited[$node] = true;
+        $classes = array_merge([get_class($node)], array_values(class_parents($node)));
+        $synthesized = array_values(array_filter($classes, [JitAutoloader::class, 'isSynthesized']));
+        return array_merge($synthesized, self::collectSyntheticChildClasses(get_object_vars($node), $visited));
+    }
+
+    /**
+     * Collects the synthesized classes found under each child of a signature node.
+     *
+     * @param array $children Child nodes.
+     * @param \SplObjectStorage $visited Objects already walked.
+     * @return string[] Synthesized class names found under the children.
+     */
+    private static function collectSyntheticChildClasses(array $children, \SplObjectStorage $visited): array {
+        $found = [];
+        foreach ($children as $child) {
+            $found = array_merge($found, self::collectSyntheticNodeClasses($child, $visited));
+        }
+        return $found;
+    }
+
+    /**
+     * Fails when the extracted signature relied on structures synthesized by the JIT autoloader:
+     * either a synthetic structure method was invoked, or a node of the signature is a synthesized class.
+     *
+     * @param array $signature Extracted signature.
      * @return void
      * @throws IntrospectionException When synthetic fallback structures were used.
      */
-    public static function assertNoSyntheticStructures(): void {
-        $fallbacks = JitAutoloader::getFallbackUsages();
+    public static function assertNoSyntheticStructures(array $signature): void {
+        $fallbacks = array_values(array_unique(array_merge(
+            JitAutoloader::getFallbackUsages(),
+            self::collectSyntheticNodeClasses($signature, new \SplObjectStorage())
+        )));
         if (!empty($fallbacks)) {
             throw new IntrospectionException(
                 'Signature depends on classes missing from the Moodle codebase (synthetic stubs used: ' . implode(', ', $fallbacks) . ')'
@@ -129,7 +170,7 @@ class SignatureIntrospector {
             'parameters' => self::callSignatureMethod($cleanClass, $methodName, 'parameters'),
             'returns'    => self::callSignatureMethod($cleanClass, $methodName, 'returns')
         ];
-        self::assertNoSyntheticStructures();
+        self::assertNoSyntheticStructures($signature);
         return $signature;
     }
 

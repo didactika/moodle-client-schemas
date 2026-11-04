@@ -1,3 +1,5 @@
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { extractWebservice } from '../../../src/webservice-extractor';
 import { ObjectSchemaNode, ValueSchemaNode, ArraySchemaNode } from '../../../src/webservice-extractor/interfaces/signature.interfaces';
@@ -29,7 +31,65 @@ describe('Integration E2E: extractWebservice (Live Pipeline with Mock Moodle Fix
         expect(idProp.type).toBe('int');
         const titleProp = itemContent.keys.title as ValueSchemaNode;
         expect(titleProp.type).toBe('text');
-        expect(returns.keys.warnings).toBeDefined();
+        const warnings = returns.keys.warnings as ArraySchemaNode;
+        expect(warnings.kind).toBe('array');
+        expect(Object.keys((warnings.content as ObjectSchemaNode).keys)).toEqual(['item', 'itemid', 'warningcode', 'message']);
+    });
+
+    describe('with a plugin built against structure classes missing from the codebase', () => {
+        // The plugin is planted in a private copy: the shared fixture is scanned concurrently by other Jest workers.
+        let moodleCopy: string;
+
+        beforeAll(() => {
+            moodleCopy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stub_moodle_')), 'moodle');
+            fs.cpSync(MOCK_MOODLE_DIR, moodleCopy, { recursive: true });
+            const pluginDir = path.join(moodleCopy, 'mod/newapi');
+            fs.mkdirSync(path.join(pluginDir, 'db'), { recursive: true });
+            fs.mkdirSync(path.join(pluginDir, 'classes/external'), { recursive: true });
+            fs.writeFileSync(path.join(pluginDir, 'db/services.php'), `<?php
+$functions = [
+    'mod_newapi_get_files' => [
+        'classname'   => 'mod_newapi\\external\\get_files',
+        'methodname'  => 'execute',
+        'description' => 'Uses external_files, which this codebase does not ship',
+        'type'        => 'read'
+    ]
+];
+`);
+            fs.writeFileSync(path.join(pluginDir, 'classes/external/get_files.php'), `<?php
+namespace mod_newapi\\external;
+
+use core_external\\external_api;
+use core_external\\external_files;
+use core_external\\external_function_parameters;
+use core_external\\external_single_structure;
+use core_external\\external_value;
+
+class get_files extends external_api {
+    public static function execute_parameters(): external_function_parameters {
+        return new external_function_parameters(['id' => new external_value(PARAM_INT, 'Item id')]);
+    }
+
+    public static function execute_returns(): external_single_structure {
+        return new external_single_structure(['files' => new external_files('Attached files')]);
+    }
+}
+`);
+        });
+
+        afterAll(() => {
+            fs.rmSync(path.dirname(moodleCopy), { recursive: true, force: true });
+        });
+
+        it('reports the plugin service as an error instead of a guessed schema', async () => {
+            const { schemas, errors } = await extractWebservice({ moodlePath: moodleCopy, services: ['*'] });
+
+            expect(schemas.map((s) => s.name)).toEqual(['mod_sample_get_items']);
+            expect(errors).toHaveLength(1);
+            expect(errors[0].serviceName).toBe('mod_newapi_get_files');
+            expect(errors[0].code).toBe('INTROSPECTION_FAILED');
+            expect(errors[0].message).toContain('synthetic stubs used: core_external\\external_files');
+        });
     });
 
 });

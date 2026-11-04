@@ -39,6 +39,32 @@ describe('JIT Autoloader and Bidirectional Shimming Unit Tests', () => {
     expect(stdout.trim()).toBe('OK');
   });
 
+  it('should record every read structure built by a synthesized exporter, also after a reset', async () => {
+    const phpCode = `
+      require_once '${JIT_AUTOLOADER_SCRIPT}';
+      \\Didactika\\MoodleClientSchemas\\Autoloader\\JitAutoloader::register();
+
+      class RecordedExporter extends \\core\\external\\exporter {
+          protected static function define_properties() {
+              return ['id' => ['type' => 'int']];
+          }
+      }
+
+      RecordedExporter::get_read_structure();
+      $first = \\Didactika\\MoodleClientSchemas\\Autoloader\\JitAutoloader::getFallbackUsages();
+      \\Didactika\\MoodleClientSchemas\\Autoloader\\JitAutoloader::resetFallbackUsages();
+      RecordedExporter::get_read_structure();
+      $second = \\Didactika\\MoodleClientSchemas\\Autoloader\\JitAutoloader::getFallbackUsages();
+      echo json_encode([$first, $second]);
+    `;
+
+    const { stdout } = await execFileAsync('php', ['-r', phpCode]);
+    expect(JSON.parse(stdout)).toEqual([
+      ['core\\external\\exporter::get_read_structure'],
+      ['core\\external\\exporter::get_read_structure']
+    ]);
+  });
+
   it('should provide invariant neutral contracts for helper functions and namespace shims', async () => {
     const phpCode = `
       require_once '${JIT_AUTOLOADER_SCRIPT}';

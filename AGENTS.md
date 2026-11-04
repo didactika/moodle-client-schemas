@@ -194,7 +194,7 @@ npm run typecheck          # Type check entire codebase with tsc --noEmit
 npm run format             # Format source files with Prettier
 npm run test:unit          # Run unit test suites
 npm run test:coverage      # Run test suites with coverage report
-npm test                   # Run full verification (43 unit & integration test suites, 287 tests)
+npm test                   # Run full verification (43 unit & integration test suites, 294 tests)
 ```
 
 ## Gotchas & Rules
