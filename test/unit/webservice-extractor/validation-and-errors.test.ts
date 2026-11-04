@@ -6,6 +6,7 @@ import * as AstManager from '../../../src/webservice-extractor/cache/ast-manager
 import * as ServiceExtractor from '../../../src/webservice-extractor/extractor/service-extractor';
 import * as ClassResolver from '../../../src/webservice-extractor/resolver/class-resolver';
 import * as BatchExtractor from '../../../src/webservice-extractor/adapter/batch-signature-extractor';
+import * as ExtractionRuntime from '../../../src/webservice-extractor/adapter/extraction-runtime';
 import {
     BatchServiceItem,
     BatchProgressListener,
@@ -17,6 +18,14 @@ jest.mock('../../../src/webservice-extractor/adapter/php-runtime', () => {
     return {
         ...original,
         validatePhpRuntime: jest.fn()
+    };
+});
+// Real implementation by default; individual tests make it fail once.
+jest.mock('../../../src/webservice-extractor/adapter/extraction-runtime', () => {
+    const original = jest.requireActual('../../../src/webservice-extractor/adapter/extraction-runtime');
+    return {
+        ...original,
+        prepareExtractionRuntime: jest.fn(original.prepareExtractionRuntime)
     };
 });
 jest.mock('../../../src/webservice-extractor/scanner/scanner');
@@ -134,6 +143,53 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
         expect(result.errors[0].code).toBe('INTROSPECTION_FAILED');
         expect(result.errors[0].serviceName).toBe('broken_service');
         expect(result.errors[0].message).toContain('Class undefined in PHP sandbox');
+    });
+
+    describe('when the extraction runtime cannot be prepared (copy of a Moodle < 4.0 codebase)', () => {
+        const moodlePath = path.resolve('./test/fixtures/mock_moodle');
+
+        beforeEach(() => {
+            (PhpRuntime.validatePhpRuntime as jest.Mock).mockResolvedValue({ valid: true, binaryPath: 'php' });
+            (Scanner.findFiles as jest.Mock).mockResolvedValue(['./test/fixtures/mock_moodle/mod/sample/db/services.php']);
+            (AstManager.getAst as jest.Mock).mockResolvedValue({ type: 'Program' });
+            (ServiceExtractor.extractServices as jest.Mock).mockReturnValue([
+                { name: 'healthy_service', classname: 'healthy_class', methodname: 'execute' },
+                { name: 'missing_service', classname: 'missing_class', methodname: 'execute' }
+            ]);
+            (ClassResolver.resolveClass as jest.Mock).mockImplementation(async (service: { name: string }) =>
+                service.name === 'missing_service' ? null : 'mod/sample/classes/external/healthy.php'
+            );
+        });
+
+        it('should resolve with PERMISSION_DENIED instead of rejecting when a file cannot be copied', async () => {
+            (ExtractionRuntime.prepareExtractionRuntime as jest.Mock).mockRejectedValueOnce(
+                Object.assign(new Error("EACCES: permission denied, open '/var/www/moodle/config.php'"), { code: 'EACCES' })
+            );
+
+            const result = await extractWebservice({ moodlePath });
+
+            expect(result.schemas).toEqual([]);
+            expect(BatchExtractor.extractBatchSignatures).not.toHaveBeenCalled();
+            expect(result.errors.map((e) => [e.serviceName, e.code])).toEqual([
+                ['missing_service', 'CLASS_NOT_FOUND'],
+                [undefined, 'PERMISSION_DENIED']
+            ]);
+            expect(result.errors[1].message).toContain('Could not prepare the extraction runtime');
+            expect(result.errors[1].message).toContain('config.php');
+        });
+
+        it('should resolve with INTROSPECTION_FAILED when the legacy normalization fails or times out', async () => {
+            (ExtractionRuntime.prepareExtractionRuntime as jest.Mock).mockRejectedValueOnce(
+                new Error('Legacy syntax normalization failed: Command failed: php normalize-cli.php')
+            );
+
+            const result = await extractWebservice({ moodlePath });
+
+            expect(result.schemas).toEqual([]);
+            const runtimeError = result.errors.find((e) => e.serviceName === undefined);
+            expect(runtimeError?.code).toBe('INTROSPECTION_FAILED');
+            expect(runtimeError?.message).toContain('Legacy syntax normalization failed');
+        });
     });
 
     it('should report the structured code of a batch failure without inspecting its message', async () => {

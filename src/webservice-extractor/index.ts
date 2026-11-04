@@ -862,6 +862,42 @@ async function introspectQueuedServices(
 }
 
 /**
+ * Builds the structured error reported when the extraction runtime cannot be prepared.
+ *
+ * @param {unknown} err - Caught error.
+ * @returns {WebServiceExtractionError} Structured error, PERMISSION_DENIED for EACCES/EPERM.
+ */
+function createRuntimeError(err: unknown): WebServiceExtractionError {
+    const message = toErrorMessage(err);
+    return {
+        code: resolveErrorCode(err),
+        message: `Could not prepare the extraction runtime: ${message}`,
+        cause: message
+    };
+}
+
+/**
+ * Prepares the extraction runtime, reporting a failure as an error instead of rejecting.
+ * For Moodle < 4.0 this copies and normalizes the codebase, which fails on an unreadable file,
+ * a dangling symlink, a full disk or a normalizer timeout.
+ *
+ * @param {string} moodlePath - Moodle root path.
+ * @param {WebServiceExtractionError[]} serviceErrors - Errors list the failure is added to.
+ * @returns {Promise<ExtractionRuntime | null>} Prepared runtime, or null when it could not be prepared.
+ */
+async function tryPrepareExtractionRuntime(
+    moodlePath: string,
+    serviceErrors: WebServiceExtractionError[]
+): Promise<ExtractionRuntime | null> {
+    try {
+        return await prepareExtractionRuntime(moodlePath);
+    } catch (err) {
+        serviceErrors.push(createRuntimeError(err));
+        return null;
+    }
+}
+
+/**
  * Extracts and filters services from discovered services.php files.
  *
  * @param {string[]} serviceFiles - Discovered services.php paths.
@@ -885,10 +921,9 @@ async function extractDiscoveredServices(
 
     populateBatchQueue(entries, batchItems, serviceErrors, serviceMap);
 
-    let runtime: ExtractionRuntime | null = null;
+    const runtime = await tryPrepareExtractionRuntime(moodlePath, serviceErrors);
     try {
-        runtime = await prepareExtractionRuntime(moodlePath);
-        const schemas = await introspectQueuedServices(batchItems, serviceMap, runtime, options, serviceErrors);
+        const schemas = runtime ? await introspectQueuedServices(batchItems, serviceMap, runtime, options, serviceErrors) : [];
         return { schemas, errors: [...filterErrors, ...serviceErrors] };
     } finally {
         await disposeExtractionRuntime(runtime);

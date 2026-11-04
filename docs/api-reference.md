@@ -93,7 +93,8 @@ function extractWebservice(options: ExtractWebserviceOptions): Promise<ExtractWe
 ```
 
 It **never rejects because of the codebase**. Every problem (invalid path, missing PHP,
-unknown service, failed introspection) is reported as an entry of `result.errors`, and every
+unknown service, failed introspection, a Moodle < 4.0 codebase that cannot be copied or
+normalized) is reported as an entry of `result.errors`, and every
 service that could be extracted is still returned in `result.schemas`. A single run can
 therefore give you both schemas and errors.
 
