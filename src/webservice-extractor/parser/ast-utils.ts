@@ -52,6 +52,37 @@ export function isProgram(ast: unknown): ast is Program {
 }
 
 /**
+ * Helper to read the syntax errors php-parser recovered from while building a Program AST.
+ */
+function readSyntaxErrors(ast: unknown): Program['errors'] {
+    if (!isProgram(ast) || !Array.isArray(ast.errors)) {
+        return [];
+    }
+    return ast.errors;
+}
+
+/**
+ * Throws the first syntax error found in a parsed file. The parser runs with `suppressErrors`, which
+ * records errors in `program.errors` and keeps going, so without this check a broken file silently
+ * yields only the declarations parsed before the error.
+ *
+ * @example
+ * ```ts
+ * const ast = parser.parse("<?php $functions = ['a' => ['classname' => 'x' 'type' => 'read']];");
+ * assertNoSyntaxErrors(ast); // throws "Parse Error : syntax error, unexpected ... on line 1"
+ * ```
+ *
+ * @param {unknown} ast - Parsed AST root node.
+ * @throws {Error} With the parser message, which names the line, when the source has a syntax error.
+ */
+export function assertNoSyntaxErrors(ast: unknown): void {
+    const [firstError] = readSyntaxErrors(ast);
+    if (firstError) {
+        throw new Error(firstError.message);
+    }
+}
+
+/**
  * Helper to validate if a node is the target variable assignment.
  */
 function isTargetVariable(node: Node | undefined, variableName: string): boolean {

@@ -1,5 +1,7 @@
+import AstParser from '../../../../src/webservice-extractor/parser/ast-parser';
 import {
     isProgram,
+    assertNoSyntaxErrors,
     findVariableAssignment,
     extractStringLiteral,
     extractEntryKey,
@@ -9,6 +11,21 @@ import {
 import { Entry, Array as PhpArray, Node } from 'php-parser';
 
 describe('Unit Test: ast-utils (Generic AST Helpers)', () => {
+
+    describe('assertNoSyntaxErrors', () => {
+        const parser = new AstParser();
+
+        it('should throw the first syntax error, with its line, that the tolerant parser recovered from', () => {
+            const ast = parser.parse("<?php\n$functions = [\n    'a' => ['classname' => 'x' 'type' => 'read'],\n];");
+            expect(() => assertNoSyntaxErrors(ast)).toThrow(/syntax error.*on line 3/);
+        });
+
+        it('should not throw for valid code or for values that are not a Program', () => {
+            expect(() => assertNoSyntaxErrors(parser.parse("<?php $functions = ['a' => ['classname' => 'x']];"))).not.toThrow();
+            expect(() => assertNoSyntaxErrors(null)).not.toThrow();
+            expect(() => assertNoSyntaxErrors({ kind: 'program', children: [] })).not.toThrow();
+        });
+    });
 
     describe('isProgram', () => {
         it('should return true for valid Program AST nodes with children array', () => {

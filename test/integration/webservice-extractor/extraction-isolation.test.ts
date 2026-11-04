@@ -54,6 +54,35 @@ describe('Integration Test: extraction isolation', () => {
         }
     });
 
+    it('reports a services.php with a syntax error instead of silently dropping its services', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'syntax_error_services_'));
+        try {
+            fs.cpSync(FIXTURE_MOODLE, root, { recursive: true });
+            fs.mkdirSync(path.join(root, 'mod/broken/db'), { recursive: true });
+            fs.writeFileSync(path.join(root, 'mod/broken/db/services.php'), `<?php
+$functions = [
+    'mod_broken_one' => ['classname' => 'mod_broken_external', 'methodname' => 'one', 'type' => 'read'],
+    'mod_broken_two' => ['classname' => 'mod_broken_external', 'methodname' => 'two' 'type' => 'read'],
+    'mod_broken_three' => ['classname' => 'mod_broken_external', 'methodname' => 'three', 'type' => 'read'],
+];
+`);
+
+            const result = await extractWebservice({ moodlePath: root });
+
+            // PHP cannot load the file, so none of its services exists in Moodle: not even those before the error.
+            expect(result.schemas.map((s) => s.name)).toEqual(['mod_sample_get_items']);
+            expect(result.errors).toHaveLength(1);
+            const [fileError] = result.errors;
+            expect(fileError.classFile?.replace(/\\/g, '/')).toMatch(/mod\/broken\/db\/services\.php$/);
+            expect(fileError.code).toBe('INTROSPECTION_FAILED');
+            expect(fileError.message).toContain('Could not read service definitions');
+            expect(fileError.message).toContain('syntax error');
+            expect(fileError.message).toContain('on line 4');
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('returns a structured error instead of rejecting when a services.php file cannot be read', async () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'unreadable_services_'));
         try {

@@ -21,6 +21,7 @@ import {
 import { findFiles } from './scanner/scanner';
 import { getAst, clearAstCache } from './cache/ast-manager';
 import { extractServices } from './extractor/service-extractor';
+import { assertNoSyntaxErrors } from './parser/ast-utils';
 import { resolveClass } from './resolver/class-resolver';
 import { clearVersionCache } from './resolver/version-resolver';
 import { clearComponentCache } from './resolver/component-resolver';
@@ -467,6 +468,8 @@ function createServiceFileError(filePath: string, err: unknown): WebServiceExtra
 
 /**
  * Collects all declared services from a single db/services.php file into the collection.
+ * A file with a syntax error contributes no services, only an error: PHP cannot load it,
+ * so Moodle does not register any of them.
  *
  * @param {string} filePath - Path to services.php file.
  * @param {string} moodlePath - Root path of Moodle repository.
@@ -480,6 +483,7 @@ async function collectServicesFromFile(
 ): Promise<void> {
     try {
         const servicesAst = await getAst(filePath, moodlePath);
+        assertNoSyntaxErrors(servicesAst);
         collection.services.push(...extractServices(servicesAst));
     } catch (err) {
         collection.errors.push(createServiceFileError(filePath, err));

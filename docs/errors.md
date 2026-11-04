@@ -136,7 +136,7 @@ The class exists, but no trustworthy signature could be obtained.
 | `X::m_returns() threw SomeException: …` | The method throws while building its description, often because it needs the database or the session. | Make `_parameters()` / `_returns()` pure: they should only build the description. |
 | `Signature depends on classes missing from the Moodle codebase (synthetic stubs used: …)` | The description uses a class that does not exist in this codebase: an exporter, another plugin's class, or a structure class such as `core_external\external_warnings` in a Moodle older than the plugin requires (that namespace starts in 4.2). The message lists what was missing. | Add the missing plugin or class, or extract from a Moodle version the plugin supports. |
 | `Execution timed out after N ms without progress` | The service blocked the sandbox for longer than `timeout`. | Raise `timeout`, or find what the method waits on. |
-| `Could not read service definitions from '…'` | A `db/services.php` could not be parsed. `classFile` names it. | Fix the PHP syntax of that file. |
+| `Could not read service definitions from '…'` | A `db/services.php` has a PHP syntax error; the message gives the parser error and its line, and `classFile` names the file. None of its services is extracted, not even those declared before the error, because PHP cannot load the file. | Fix the PHP syntax of that file (`php -l` shows the same error). |
 
 A failed service is never returned in `schemas`. In particular, the library never reports
 an empty or guessed signature as a success.
