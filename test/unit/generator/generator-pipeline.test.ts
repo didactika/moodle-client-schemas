@@ -125,6 +125,10 @@ describe('generateWebserviceFiles', () => {
         expect(await fs.access(indexTsFile).then(() => true).catch(() => false)).toBe(false);
 
         const indexContent = await fs.readFile(indexDtsFile, 'utf-8');
+        // Relative imports carry .js so the barrel also resolves under NodeNext; TypeScript maps it to the .d.ts.
+        expect(indexContent).toContain("export * from './core/course/get_courses.webservice.js';");
+        expect(indexContent).toContain("from './core/course/get_courses.webservice.js';");
+        expect(indexContent).not.toMatch(/\.webservice';/);
         expect(indexContent).toContain('export interface GeneratedMoodleServices');
         expect(indexContent).toContain('core_course_get_courses(params?: CoreCourseGetCoursesParams');
         expect(indexContent).toContain('core_user_get_users(params: CoreUserGetUsersParams');

@@ -123,7 +123,8 @@ export async function generateWebserviceFiles(
             const code = emitWebserviceCode(schema);
             await fs.writeFile(dtsFilePath, code, 'utf-8');
 
-            const relativeImportPath = `./${relFilePath.replace(/\.d\.ts$/, '')}`;
+            // The .js extension is what NodeNext requires; every moduleResolution maps it to the .d.ts.
+            const relativeImportPath = `./${relFilePath.replace(/\.d\.ts$/, '.js')}`;
             metadataList.push({
                 name: schema.name,
                 relativeImportPath,

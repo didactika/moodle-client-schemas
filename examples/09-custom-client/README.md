@@ -47,11 +47,11 @@ Running it again deletes and rewrites only these generated files.
 
 ```ts
 import type { MoodleResponse, HttpMethod } from "../my-client";   // (a) importSource
-export * from './core/course/get_courses.webservice';
-export * from './core/webservice/get_site_info.webservice';
+export * from './core/course/get_courses.webservice.js';
+export * from './core/webservice/get_site_info.webservice.js';
 
-import type { CoreCourseGetCoursesParams, CoreCourseGetCoursesReturns } from './core/course/get_courses.webservice';
-import type { CoreWebserviceGetSiteInfoParams, CoreWebserviceGetSiteInfoReturns } from './core/webservice/get_site_info.webservice';
+import type { CoreCourseGetCoursesParams, CoreCourseGetCoursesReturns } from './core/course/get_courses.webservice.js';
+import type { CoreWebserviceGetSiteInfoParams, CoreWebserviceGetSiteInfoReturns } from './core/webservice/get_site_info.webservice.js';
 
 export interface GeneratedMoodleServices {
     core_course_get_courses(params?: CoreCourseGetCoursesParams, method?: HttpMethod): Promise<MoodleResponse<CoreCourseGetCoursesReturns>>;

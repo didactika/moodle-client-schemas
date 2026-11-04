@@ -449,9 +449,9 @@ interface:
 
 ```ts
 import type { MoodleResponse, HttpMethod } from "@didactika/moodle-client";
-export * from './mod/sample/get_items.webservice';
+export * from './mod/sample/get_items.webservice.js';
 
-import type { ModSampleGetItemsParams, ModSampleGetItemsReturns } from './mod/sample/get_items.webservice';
+import type { ModSampleGetItemsParams, ModSampleGetItemsReturns } from './mod/sample/get_items.webservice.js';
 
 export interface GeneratedMoodleServices {
     mod_sample_get_items(params: ModSampleGetItemsParams, method?: HttpMethod): Promise<MoodleResponse<ModSampleGetItemsReturns>>;
@@ -459,6 +459,11 @@ export interface GeneratedMoodleServices {
 ```
 
 `params` is optional in a method signature when the service has no required parameter.
+
+Relative imports carry the `.js` extension, which TypeScript resolves to the `.d.ts` files, so
+the barrel compiles with any `moduleResolution`: `node`, `bundler` or `NodeNext`. In a `NodeNext`
+project, import the barrel with its extension too (`./moodle-types/index.js`), and give
+`importSource` one when it is a relative path (`'../my-client.js'`).
 
 ### Using the generated types
 
@@ -569,7 +574,7 @@ interface BarrelEmitterOptions {
 
 interface GeneratedServiceMetadata {
     name: string;               // 'core_course_get_courses'
-    relativeImportPath: string; // './core/course/get_courses.webservice'
+    relativeImportPath: string; // './core/course/get_courses.webservice.js', used verbatim
     hasRequiredParams: boolean;
     description?: string;
     paramsDescription?: string;

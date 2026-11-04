@@ -37,7 +37,8 @@ async function writeComponent(component: string, schemas: WebServiceSchema[]): P
 
         metadata.push({
             name: schema.name,
-            relativeImportPath: `./${file.replace(/\.d\.ts$/, "")}`,
+            // Keep the .js extension so the barrel also compiles under moduleResolution NodeNext.
+            relativeImportPath: `./${file.replace(/\.d\.ts$/, ".js")}`,
             hasRequiredParams: hasRequiredParameters(schema),
             description: schema.description,
         });
