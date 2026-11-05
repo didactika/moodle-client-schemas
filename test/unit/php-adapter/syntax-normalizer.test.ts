@@ -87,6 +87,67 @@ $first = $email{0};
     expect(stdout).toContain('No syntax errors detected');
   });
 
+  describe('static variables of class methods (shared between subclasses since PHP 8.1)', () => {
+    const PERSISTENT_LIKE = `<?php
+abstract class base_record {
+    final public static function properties() {
+        static $def = null;
+        if ($def !== null) {
+            return $def;
+        }
+        $def = static::define_properties();
+        return $def;
+    }
+    public function counter() {
+        static $calls = 0, $log = array(
+            'first'
+        );
+        $calls++;
+        return [$calls, __LINE__];
+    }
+    abstract protected static function define_properties();
+}
+class course_record extends base_record {
+    protected static function define_properties() { return ['fullname']; }
+}
+class user_record extends base_record {
+    protected static function define_properties() { return ['username']; }
+}
+function plain_counter() {
+    static $calls = 0;
+    return ++$calls;
+}
+`;
+
+    it('should give every subclass its own copy, as PHP < 8.1 did', async () => {
+      const filePath = path.join(tempDir, 'records.php');
+      fs.writeFileSync(filePath, await normalize(PERSISTENT_LIKE), 'utf8');
+
+      const { stdout } = await execFileAsync('php', ['-r', `
+        require '${filePath}';
+        $course = new course_record();
+        $user = new user_record();
+        $course->counter();
+        echo json_encode([
+          course_record::properties(), user_record::properties(), course_record::properties(),
+          $course->counter(), $user->counter(), plain_counter(), plain_counter()
+        ]);
+      `]);
+
+      expect(JSON.parse(stdout)).toEqual([['fullname'], ['username'], ['fullname'], [2, 16], [1, 16], 1, 2]);
+    });
+
+    it('should keep line numbers and leave functions and closures untouched', async () => {
+      const source = PERSISTENT_LIKE.replace('function plain_counter() {', 'function plain_counter() {\n    $f = function () { static $x = 1; return $x; };');
+      const normalized = await normalize(source);
+
+      expect(normalized.split('\n')).toHaveLength(source.split('\n').length);
+      expect(normalized).toContain('static $x = 1;');
+      expect(normalized).toContain('function plain_counter() {\n    $f = function () { static $x = 1; return $x; };\n    static $calls = 0;');
+      expect(normalized).not.toContain('static $def = null;');
+    });
+  });
+
   it('should return source without legacy constructs unchanged', async () => {
     const modern = '<?php\nnamespace core;\n\nclass sample {\n    public function first(string $value): string {\n        return "{$value}" . $value[0];\n    }\n}\n';
 

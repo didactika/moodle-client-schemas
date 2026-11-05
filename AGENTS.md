@@ -117,7 +117,7 @@ src/
 │   ├── bootstrap/
 │   │   ├── headless-bootstrap.php Mocks $CFG, $DB, $PAGE, $USER and defines dummy globals
 │   │   ├── legacy-syntax-stream-wrapper.php Serves files included by Moodle < 4.0 normalized for PHP 8, in memory
-│   │   └── syntax-normalizer.php Normalizes PHP 7.x/8.x syntax compatibility
+│   │   └── syntax-normalizer.php Rewrites what PHP 8 rejects or runs differently (curly offsets, per-class method statics)
 │   ├── introspection/
 │   │   └── signature-introspector.php Strict {method}_parameters/_returns introspection and IntrospectionException codes
 │   ├── batch-cli-executor.php    Streaming NDJSON batch introspection executor
@@ -194,7 +194,7 @@ npm run typecheck          # Type check entire codebase with tsc --noEmit
 npm run format             # Format source files with Prettier
 npm run test:unit          # Run unit test suites
 npm run test:coverage      # Run test suites with coverage report
-npm test                   # Run full verification (45 unit & integration test suites, 313 tests)
+npm test                   # Run full verification (45 unit & integration test suites, 316 tests)
 ```
 
 ## Gotchas & Rules

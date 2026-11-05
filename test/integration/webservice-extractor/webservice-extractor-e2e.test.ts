@@ -201,8 +201,86 @@ $functions = [
         'methodname'  => 'execute',
         'description' => 'Uses a curly brace string offset, removed in PHP 8',
         'type'        => 'read'
+    ],
+    'mod_legacy_get_course' => [
+        'classname'   => 'mod_legacy\\external\\get_record',
+        'methodname'  => 'course',
+        'description' => 'Returns built from course_record::properties()',
+        'type'        => 'read'
+    ],
+    'mod_legacy_get_user' => [
+        'classname'   => 'mod_legacy\\external\\get_record',
+        'methodname'  => 'user',
+        'description' => 'Returns built from user_record::properties()',
+        'type'        => 'read'
     ]
 ];
+`);
+            // Same caching as core\\persistent::properties_definition() before Moodle 4.0. The fixture has
+            // no Moodle class loader, so the service class requires this file.
+            fs.writeFileSync(path.join(pluginDir, 'classes/record.php'), `<?php
+namespace mod_legacy;
+
+abstract class record {
+    final public static function properties() {
+        static $def = null;
+        if ($def !== null) {
+            return $def;
+        }
+        $def = static::define_properties();
+        return $def;
+    }
+
+    abstract protected static function define_properties();
+}
+
+class course_record extends record {
+    protected static function define_properties() {
+        return ['fullname' => PARAM_TEXT];
+    }
+}
+
+class user_record extends record {
+    protected static function define_properties() {
+        return ['username' => PARAM_USERNAME];
+    }
+}
+`);
+            fs.writeFileSync(path.join(pluginDir, 'classes/external/get_record.php'), `<?php
+namespace mod_legacy\\external;
+
+require_once(__DIR__ . '/../record.php');
+
+use core_external\\external_api;
+use core_external\\external_function_parameters;
+use core_external\\external_single_structure;
+use core_external\\external_value;
+
+class get_record extends external_api {
+    private static function structure(array $properties): external_single_structure {
+        $keys = [];
+        foreach ($properties as $name => $type) {
+            $keys[$name] = new external_value($type, $name);
+        }
+        return new external_single_structure($keys);
+    }
+
+    public static function course_parameters(): external_function_parameters {
+        return new external_function_parameters([]);
+    }
+
+    public static function course_returns(): external_single_structure {
+        return self::structure(\\mod_legacy\\course_record::properties());
+    }
+
+    public static function user_parameters(): external_function_parameters {
+        return new external_function_parameters([]);
+    }
+
+    public static function user_returns(): external_single_structure {
+        return self::structure(\\mod_legacy\\user_record::properties());
+    }
+}
 `);
             fs.writeFileSync(path.join(pluginDir, 'classes/external/get_initial.php'), `<?php
 namespace mod_legacy\\external;
@@ -236,10 +314,21 @@ class get_initial extends external_api {
             const { schemas, errors } = await extractWebservice({ moodlePath: moodleCopy, services: ['*'] });
 
             expect(errors).toEqual([]);
-            expect(schemas.map((s) => s.name).sort()).toEqual(['mod_legacy_get_initial', 'mod_sample_get_items']);
+            expect(schemas.map((s) => s.name).sort()).toEqual([
+                'mod_legacy_get_course', 'mod_legacy_get_initial', 'mod_legacy_get_user', 'mod_sample_get_items'
+            ]);
             const legacy = schemas.find((s) => s.name === 'mod_legacy_get_initial') as WebServiceSchema;
             expect(((legacy.parameters as ObjectSchemaNode).keys.initial as ValueSchemaNode).default).toBe('m');
             expect(snapshot(moodleCopy)).toEqual(before);
+        });
+
+        it('gives each subclass its own copy of a static cache in an inherited method, as PHP < 8.1 did', async () => {
+            const { schemas } = await extractWebservice({ moodlePath: moodleCopy, services: ['mod_legacy_get_course', 'mod_legacy_get_user'] });
+            const returnKeys = (name: string) =>
+                Object.keys(((schemas.find((s) => s.name === name) as WebServiceSchema).returns as ObjectSchemaNode).keys);
+
+            expect(returnKeys('mod_legacy_get_course')).toEqual(['fullname']);
+            expect(returnKeys('mod_legacy_get_user')).toEqual(['username']);
         });
     });
 
