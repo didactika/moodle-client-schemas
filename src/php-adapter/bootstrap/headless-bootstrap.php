@@ -6,37 +6,16 @@ namespace Didactika\MoodleClientSchemas\Bootstrap;
 /**
  * Headless Moodle database mock to intercept all queries safely.
  */
-if (!class_exists('headless_moodle_database', false)) {
-    class headless_moodle_database {
-        public function __call($name, $args) { return false; }
-        public function get_records($table, array $conditions = null, $sort = '', $fields = '*', $limitfrom = 0, $limitnum = 0) { return []; }
-        public function get_records_menu($table, array $conditions = null, $sort = '', $fields = '*', $limitfrom = 0, $limitnum = 0) { return []; }
-        public function get_records_select_menu($table, $select = '', array $params = null, $sort = '', $fields = '*', $limitfrom = 0, $limitnum = 0) { return []; }
-        public function get_records_sql_menu($sql, array $params = null, $limitfrom = 0, $limitnum = 0) { return []; }
-        public function get_record($table, array $conditions = null, $fields = '*', $strictness = 0) { return false; }
-        public function get_field($table, $return, array $conditions = null, $strictness = 0) { return false; }
-        public function get_config($plugin = 'core', $name = null) { return false; }
-        public function get_tables($usecache = true) { return []; }
-    }
-}
-
-/**
- * Legacy exception classes for Moodle 2.0-2.5.
- */
-if (!class_exists('moodle_exception', false)) {
-    class moodle_exception extends \Exception {}
-}
-if (!class_exists('coding_exception', false)) {
-    class coding_exception extends moodle_exception {}
-}
-if (!class_exists('dml_exception', false)) {
-    class dml_exception extends moodle_exception {}
-}
-if (!class_exists('invalid_parameter_exception', false)) {
-    class invalid_parameter_exception extends moodle_exception {}
-}
-if (!class_exists('invalid_response_exception', false)) {
-    class invalid_response_exception extends moodle_exception {}
+class headless_moodle_database {
+    public function __call($name, $args) { return false; }
+    public function get_records($table, array $conditions = null, $sort = '', $fields = '*', $limitfrom = 0, $limitnum = 0) { return []; }
+    public function get_records_menu($table, array $conditions = null, $sort = '', $fields = '*', $limitfrom = 0, $limitnum = 0) { return []; }
+    public function get_records_select_menu($table, $select = '', array $params = null, $sort = '', $fields = '*', $limitfrom = 0, $limitnum = 0) { return []; }
+    public function get_records_sql_menu($sql, array $params = null, $limitfrom = 0, $limitnum = 0) { return []; }
+    public function get_record($table, array $conditions = null, $fields = '*', $strictness = 0) { return false; }
+    public function get_field($table, $return, array $conditions = null, $strictness = 0) { return false; }
+    public function get_config($plugin = 'core', $name = null) { return false; }
+    public function get_tables($usecache = true) { return []; }
 }
 
 /**
@@ -51,7 +30,6 @@ class HeadlessBootstrap {
      */
     public static function initialize(string $moodleRoot): void {
         self::defineCoreConstants();
-        self::defineMbstringFallbacks();
         self::initializeConfig($moodleRoot);
         self::configureIncludePath();
         self::initializeSuperglobals();
@@ -190,29 +168,6 @@ class HeadlessBootstrap {
                     define("core\BEHAT_PARALLEL", false);
                 }
             }');
-        }
-    }
-
-    /**
-     * Declares fallbacks for mbstring functions if the PHP extension is not installed.
-     *
-     * @return void
-     */
-    public static function defineMbstringFallbacks(): void {
-        if (!function_exists('mb_list_encodings')) {
-            function mb_list_encodings() { return ['UTF-8', 'ISO-8859-1', 'ASCII']; }
-        }
-        if (!function_exists('mb_strtolower')) {
-            function mb_strtolower($string, $encoding = 'UTF-8') { return strtolower($string); }
-        }
-        if (!function_exists('mb_strtoupper')) {
-            function mb_strtoupper($string, $encoding = 'UTF-8') { return strtoupper($string); }
-        }
-        if (!function_exists('mb_substr')) {
-            function mb_substr($string, $start, $length = null, $encoding = 'UTF-8') { return substr($string, $start, $length); }
-        }
-        if (!function_exists('mb_strlen')) {
-            function mb_strlen($string, $encoding = 'UTF-8') { return strlen($string); }
         }
     }
 
