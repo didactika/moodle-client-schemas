@@ -858,6 +858,7 @@ function createProgressHandler(
  *
  * @param {BatchServiceItem[]} batchItems - Queued items.
  * @param {Map<string, MoodleService>} serviceMap - Service dictionary.
+ * @param {string} moodlePath - Moodle root path.
  * @param {ExtractionRuntime} runtime - Prepared runtime.
  * @param {ExtractWebserviceOptions} options - User options.
  * @param {WebServiceExtractionError[]} serviceErrors - Errors accumulator.
@@ -866,6 +867,7 @@ function createProgressHandler(
 async function introspectQueuedServices(
     batchItems: BatchServiceItem[],
     serviceMap: Map<string, MoodleService>,
+    moodlePath: string,
     runtime: ExtractionRuntime,
     options: ExtractWebserviceOptions,
     serviceErrors: WebServiceExtractionError[]
@@ -874,7 +876,7 @@ async function introspectQueuedServices(
     try {
         const batchResult = await extractBatchSignatures(
             batchItems,
-            runtime.moodleRoot,
+            moodlePath,
             options.timeout ?? DEFAULT_SERVICE_TIMEOUT_MS,
             progressHandler.onProgress,
             { dataroot: runtime.dataroot, concurrency: options.concurrency ?? DEFAULT_CONCURRENCY }
@@ -904,19 +906,17 @@ function createRuntimeError(err: unknown): WebServiceExtractionError {
 
 /**
  * Prepares the extraction runtime, reporting a failure as an error instead of rejecting.
- * For Moodle < 4.0 this copies and normalizes the codebase, which fails on an unreadable file,
- * a dangling symlink, a full disk or a normalizer timeout.
+ * Creating the scratch directory fails when the system temporary directory is not writable
+ * or the disk is full.
  *
- * @param {string} moodlePath - Moodle root path.
  * @param {WebServiceExtractionError[]} serviceErrors - Errors list the failure is added to.
  * @returns {Promise<ExtractionRuntime | null>} Prepared runtime, or null when it could not be prepared.
  */
 async function tryPrepareExtractionRuntime(
-    moodlePath: string,
     serviceErrors: WebServiceExtractionError[]
 ): Promise<ExtractionRuntime | null> {
     try {
-        return await prepareExtractionRuntime(moodlePath);
+        return await prepareExtractionRuntime();
     } catch (err) {
         serviceErrors.push(createRuntimeError(err));
         return null;
@@ -947,9 +947,11 @@ async function extractDiscoveredServices(
 
     populateBatchQueue(entries, batchItems, serviceErrors, serviceMap);
 
-    const runtime = await tryPrepareExtractionRuntime(moodlePath, serviceErrors);
+    const runtime = await tryPrepareExtractionRuntime(serviceErrors);
     try {
-        const schemas = runtime ? await introspectQueuedServices(batchItems, serviceMap, runtime, options, serviceErrors) : [];
+        const schemas = runtime
+            ? await introspectQueuedServices(batchItems, serviceMap, moodlePath, runtime, options, serviceErrors)
+            : [];
         return { schemas, errors: [...filterErrors, ...serviceErrors] };
     } finally {
         await disposeExtractionRuntime(runtime);

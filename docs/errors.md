@@ -96,16 +96,16 @@ These stop the run before any service is processed. The result is then
 
 ### Sandbox preparation errors
 
-Before introspecting, the library creates a private temporary directory and, for Moodle < 4.0,
-a PHP 8-compatible copy of the codebase. If that fails, no service is introspected. The run
-still resolves: `schemas` is empty, `errors` keeps what was already found while reading the
+Before introspecting, the library creates a private directory for the PHP scratch dataroot in
+the system temporary directory (`os.tmpdir()`). If that fails, no service is introspected. The
+run still resolves: `schemas` is empty, `errors` keeps what was already found while reading the
 `db/services.php` files, plus one error without `serviceName` whose `message` starts with
 `Could not prepare the extraction runtime`.
 
 | Code | Cause | Fix |
 | --- | --- | --- |
-| `PERMISSION_DENIED` | A file of a Moodle < 4.0 codebase cannot be read while it is copied (often `config.php`, owned by the web server user), or the temporary directory is not writable. The message names the path. | Run as a user who can read the whole codebase, or extract from a checkout without that file. |
-| `INTROSPECTION_FAILED` | The copy failed for another reason, such as a dangling symlink or a full disk, or the message contains `Legacy syntax normalization failed`: the PHP 8 normalizer crashed or ran out of time. | Fix the link or free space in the temporary directory. `cause` has the details. |
+| `PERMISSION_DENIED` | The temporary directory is not writable. The message names the path. | Point `TMPDIR` (`TEMP` on Windows) at a writable directory. |
+| `INTROSPECTION_FAILED` | The directory could not be created for another reason, such as a full disk. | Free space in the temporary directory. `cause` has the details. |
 
 ### Per-service errors
 

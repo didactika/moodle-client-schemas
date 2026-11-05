@@ -93,8 +93,8 @@ function extractWebservice(options: ExtractWebserviceOptions): Promise<ExtractWe
 ```
 
 It **never rejects because of the codebase**. Every problem (invalid path, missing PHP,
-unknown service, failed introspection, a Moodle < 4.0 codebase that cannot be copied or
-normalized) is reported as an entry of `result.errors`, and every
+unknown service, failed introspection, a temporary directory that cannot be created) is
+reported as an entry of `result.errors`, and every
 service that could be extracted is still returned in `result.schemas`. A single run can
 therefore give you both schemas and errors.
 
@@ -105,10 +105,10 @@ const { schemas, errors } = await extractWebservice({
 });
 ```
 
-The Moodle directory is treated as read-only. Scratch data (a PHP dataroot, and for
-Moodle < 4.0 a PHP 8-compatible copy of the codebase) lives in a private temporary
-directory that is removed when the call ends, so concurrent calls do not interfere with
-each other.
+The Moodle directory is treated as read-only. Code of Moodle < 4.0 that PHP 8 rejects is
+rewritten in memory as each file is loaded, never on disk. The only scratch data, a PHP
+dataroot, lives in a private temporary directory that is removed when the call ends, so
+concurrent calls do not interfere with each other.
 
 ### `ExtractWebserviceOptions`
 
@@ -364,7 +364,9 @@ site would:
 | `mod_assign_save_submission`, `mod_assign_save_grade`, `mod_assign_save_grades` | keys of `plugindata` | Every installed submission or feedback plugin, since none has its `disabled` setting saved | Only the plugins enabled on the site |
 
 The list was checked against Moodle 4.5, 5.2 and 5.3 by running the extraction with
-different simulated values and comparing the results. Plugins can add their own cases.
+different simulated values and comparing the results. Older releases can have more cases:
+Moodle 2.5 also sets the `timeend` default of `core_calendar_get_calendar_events` with
+`time()`. Plugins can add their own.
 
 ### Telling node kinds apart
 

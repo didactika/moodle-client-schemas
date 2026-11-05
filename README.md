@@ -44,10 +44,10 @@ Moodle LMS contains hundreds of Web Services scattered across its core subsystem
 
 ## Key Features
 
-- **Read-Only on Your Codebase:** The Moodle directory is never modified. Each run uses a private temporary directory (PHP scratch dataroot and, for Moodle < 4.0 only, a PHP 8-normalized copy of the codebase) that is removed when the run ends. Concurrent extractions in the same process are isolated from each other.
+- **Read-Only on Your Codebase:** The Moodle directory is never modified. Each run uses a private temporary directory (PHP scratch dataroot) that is removed when the run ends. Code of Moodle < 4.0 that PHP 8 rejects is rewritten in memory as each file is loaded, never on disk. Concurrent extractions in the same process are isolated from each other.
 - **Strict Signatures:** A service is only reported as extracted when its real class exposes both `{method}_parameters()` and `{method}_returns()` and neither depends on synthetic stubs. Missing classes, missing methods and exceptions are reported as errors instead of empty or borrowed schemas.
 - **Fine-Grained Service Filtering:** Extract all services (`['*']`), specific components (`['core_*']`, `['mod_assign_*']`), or individual webservice names (`['core_user_get_users']`).
-- **High-Throughput Concurrency:** Multi-process parallel introspection powered by worker concurrency control (700+ webservices introspected in seconds).
+- **High-Throughput Concurrency:** Multi-process parallel introspection powered by worker concurrency control (700+ webservices introspected in under a minute, measured on Moodle 2.5 to 5.3).
 - **Multi-Strategy Class Resolution:** Seamlessly handles Frankenstyle PSR-4 namespaces, explicit classpaths (`enrol/externallib.php`, `backup/externallib.php`), legacy monolithic classes (`grades_external.php`), and Moodle 5+ structures (`lib/external/externallib.php`).
 - **Headless Mock Runtime:** Fully isolated PHP execution environment that mocks globals (`$CFG`, `$DB`, `$PAGE`, `$USER`), normalizes syntax differences, and uses JIT autoloading to resolve classes without requiring database connections.
 - **Strongly-Typed Contracts:** Emits strongly typed AST schema trees (`WebServiceObjectSchema`, `WebServiceArraySchema`, `WebServiceValueSchema`) with Moodle type descriptions and resolved `primitiveType` mappings.
@@ -596,7 +596,7 @@ More scripts in [examples/](examples/).
    - **Modern PSR-4:** Resolves component namespaces using `lib/components.json` or `core_component` class mapping.
    - **Subplugin Hierarchy:** Dynamically discovers subplugin directories from `db/subplugins.json`.
    - **Core Subsystems:** Locates subsystem handlers in `lib/classes/*_external.php` or modern `lib/external/externallib.php`.
-5. **Sandboxed PHP Introspector:** Streams every service through one `batch-cli-executor.php` process (inactivity watchdog per service) on top of `headless-bootstrap.php`, invoking `classname::methodname_parameters()` and `classname::methodname_returns()` strictly. Services left pending by a crash or stall are retried with `cli-executor.php` in isolated processes (bounded by `concurrency`). For Moodle < 4.0, `normalize-cli.php` first rewrites a disposable copy of the codebase for PHP 8 syntax compatibility.
+5. **Sandboxed PHP Introspector:** Streams every service through one `batch-cli-executor.php` process (inactivity watchdog per service) on top of `headless-bootstrap.php`, invoking `classname::methodname_parameters()` and `classname::methodname_returns()` strictly. Services left pending by a crash or stall are retried with `cli-executor.php` in isolated processes (bounded by `concurrency`). For Moodle < 4.0, `legacy-syntax-stream-wrapper.php` serves every included file rewritten for PHP 8 syntax compatibility, in memory, so nothing is copied or written.
 
 ---
 

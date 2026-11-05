@@ -2,6 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { extractWebservice } from '../../../src/webservice-extractor';
+import { WebServiceSchema } from '../../../src/webservice-extractor/interfaces/schema-extractor.interfaces';
 import { ObjectSchemaNode, ValueSchemaNode, ArraySchemaNode } from '../../../src/webservice-extractor/interfaces/signature.interfaces';
 
 const MOCK_MOODLE_DIR = path.resolve(__dirname, '../../fixtures/mock_moodle');
@@ -165,6 +166,80 @@ class create_item extends external_api {
                 delete params.timestart.default;
             }
             expect(runs[1]).toEqual(runs[0]);
+        });
+    });
+
+    describe('with a Moodle < 4.0 codebase written in syntax that PHP 8 rejects', () => {
+        let moodleCopy: string;
+
+        /** Every file of the tree with its content and modification time. */
+        const snapshot = (root: string): Record<string, string> => Object.fromEntries(
+            (fs.readdirSync(root, { recursive: true }) as string[])
+                .map((rel) => path.join(root, rel))
+                .filter((file) => fs.statSync(file).isFile())
+                .map((file) => [file, `${fs.statSync(file).mtimeMs}:${fs.readFileSync(file, 'base64')}`])
+        );
+
+        beforeAll(() => {
+            moodleCopy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'legacy_moodle_')), 'moodle');
+            fs.cpSync(MOCK_MOODLE_DIR, moodleCopy, { recursive: true });
+            fs.writeFileSync(path.join(moodleCopy, 'version.php'), `<?php
+defined('MOODLE_INTERNAL') || die();
+
+$version  = 2020061500.00;
+$release  = '3.9 (Build: 20200615)';
+$branch   = '39';
+$maturity = MATURITY_STABLE;
+`);
+            const pluginDir = path.join(moodleCopy, 'mod/legacy');
+            fs.mkdirSync(path.join(pluginDir, 'db'), { recursive: true });
+            fs.mkdirSync(path.join(pluginDir, 'classes/external'), { recursive: true });
+            fs.writeFileSync(path.join(pluginDir, 'db/services.php'), `<?php
+$functions = [
+    'mod_legacy_get_initial' => [
+        'classname'   => 'mod_legacy\\external\\get_initial',
+        'methodname'  => 'execute',
+        'description' => 'Uses a curly brace string offset, removed in PHP 8',
+        'type'        => 'read'
+    ]
+];
+`);
+            fs.writeFileSync(path.join(pluginDir, 'classes/external/get_initial.php'), `<?php
+namespace mod_legacy\\external;
+
+use core_external\\external_api;
+use core_external\\external_function_parameters;
+use core_external\\external_value;
+
+class get_initial extends external_api {
+    public static function execute_parameters(): external_function_parameters {
+        $word = 'moodle';
+        return new external_function_parameters([
+            'initial' => new external_value(PARAM_ALPHA, 'First letter', VALUE_DEFAULT, $word{0})
+        ]);
+    }
+
+    public static function execute_returns(): external_value {
+        return new external_value(PARAM_BOOL, 'Success');
+    }
+}
+`);
+        });
+
+        afterAll(() => {
+            fs.rmSync(path.dirname(moodleCopy), { recursive: true, force: true });
+        });
+
+        it('extracts the services while leaving every file of the codebase untouched', async () => {
+            const before = snapshot(moodleCopy);
+
+            const { schemas, errors } = await extractWebservice({ moodlePath: moodleCopy, services: ['*'] });
+
+            expect(errors).toEqual([]);
+            expect(schemas.map((s) => s.name).sort()).toEqual(['mod_legacy_get_initial', 'mod_sample_get_items']);
+            const legacy = schemas.find((s) => s.name === 'mod_legacy_get_initial') as WebServiceSchema;
+            expect(((legacy.parameters as ObjectSchemaNode).keys.initial as ValueSchemaNode).default).toBe('m');
+            expect(snapshot(moodleCopy)).toEqual(before);
         });
     });
 

@@ -17,7 +17,7 @@ Orientation for coding agents and contributors. Not published to npm.
    ```
    FLOW -> Integration Test -> Missing Component -> Unit Tests -> Implementation -> Connect to Flow
    ```
-4. **Never write to the Moodle codebase.** The extraction core treats `moodlePath` as read-only. Scratch data (PHP dataroot, and for Moodle < 4.0 a normalized copy of the codebase) lives in a per-run temporary directory created by `prepareExtractionRuntime()` and removed by `disposeExtractionRuntime()`. In-memory caches are keyed by Moodle root and released only when no other `extractWebservice` call is running. File generation occurs strictly within the caller-specified output directory, and only generated files are ever deleted there.
+4. **Never write to the Moodle codebase.** The extraction core treats `moodlePath` as read-only. Moodle < 4.0 is normalized for PHP 8 in memory by `LegacySyntaxStreamWrapper`, as each file is included. The only scratch data, the PHP dataroot, lives in a per-run temporary directory created by `prepareExtractionRuntime()` and removed by `disposeExtractionRuntime()`. In-memory caches are keyed by Moodle root and released only when no other `extractWebservice` call is running. File generation occurs strictly within the caller-specified output directory, and only generated files are ever deleted there.
 5. **No inline interfaces in adapters/classes.** All TypeScript interfaces, payload types, and schema models must live inside `src/webservice-extractor/interfaces/` or `src/generator/interfaces/`.
 6. **Object-Oriented & Single Responsibility.** Each phase (Scanner, AST Parser, ServiceExtractor, ClassResolver, PHP Adapter, Code Emitter, Orchestrator) lives in its own module with clean, transport-agnostic interfaces.
 7. **Every change ships with tests.** Always provide unit tests for isolated classes and integration/flow tests for the pipeline.
@@ -116,19 +116,19 @@ src/
 │   │   └── jit-autoloader.php    JIT classloader synthesizing missing Moodle classes, with protect/fallback tracking
 │   ├── bootstrap/
 │   │   ├── headless-bootstrap.php Mocks $CFG, $DB, $PAGE, $USER and defines dummy globals
+│   │   ├── legacy-syntax-stream-wrapper.php Serves files included by Moodle < 4.0 normalized for PHP 8, in memory
 │   │   └── syntax-normalizer.php Normalizes PHP 7.x/8.x syntax compatibility
 │   ├── introspection/
 │   │   └── signature-introspector.php Strict {method}_parameters/_returns introspection and IntrospectionException codes
 │   ├── batch-cli-executor.php    Streaming NDJSON batch introspection executor
-│   ├── cli-executor.php          Single-service fallback executor emitting JSON to stdout
-│   └── normalize-cli.php         Rewrites the disposable copy of Moodle < 4.0 for PHP 8
+│   └── cli-executor.php          Single-service fallback executor emitting JSON to stdout
 ├── types/
 │   └── moodle-client.d.ts        Ambient forward declaration of @didactika/moodle-client for declaration merging
 └── webservice-extractor/         AST parser, scanner, and headless introspection
     ├── index.ts                  Core orchestrator implementing extractWebservice
     ├── adapter/
     │   ├── batch-signature-extractor.ts Batch executor with idle watchdog and isolated fallback
-    │   ├── extraction-runtime.ts Per-run temporary dataroot and legacy codebase copy
+    │   ├── extraction-runtime.ts Per-run temporary dataroot
     │   ├── php-runtime.ts        PHP detection and version validation
     │   ├── php-signature-extractor.ts Single-service child process executor
     │   ├── script-locator.ts     Locates PHP adapter scripts across source and dist builds
@@ -194,7 +194,7 @@ npm run typecheck          # Type check entire codebase with tsc --noEmit
 npm run format             # Format source files with Prettier
 npm run test:unit          # Run unit test suites
 npm run test:coverage      # Run test suites with coverage report
-npm test                   # Run full verification (44 unit & integration test suites, 310 tests)
+npm test                   # Run full verification (45 unit & integration test suites, 313 tests)
 ```
 
 ## Gotchas & Rules
@@ -203,7 +203,7 @@ npm test                   # Run full verification (44 unit & integration test s
 - **`core_external` in Moodle 5.x+:** Located at `lib/external/externallib.php` instead of `lib/externallib.php`. Handled in `class-resolver.ts`.
 - **Zero I/O disk pollution during extraction:** Never write output JSON files or AST cache to disk inside the extractor core.
 - **Complexity $\le 3$:** Always extract compound conditional checks into separate helper functions to strictly adhere to cyclomatic complexity $\le 3$.
-- **PHP 8.0+ runtime:** The sandbox scripts rely on PHP 8 functions (`str_starts_with`, `str_contains`, ...). Legacy Moodle (< 4.0) runs on PHP 8 thanks to `normalize-cli.php`, which only ever rewrites the disposable copy.
+- **PHP 8.0+ runtime:** The sandbox scripts rely on PHP 8 functions (`str_starts_with`, `str_contains`, ...). Legacy Moodle (< 4.0) runs on PHP 8 thanks to `legacy-syntax-stream-wrapper.php`, which rewrites each included file in memory and never on disk.
 - **Shared fixture is read-only:** suites run in parallel Jest workers, so a test that needs to plant or modify files must `fs.cpSync` `test/fixtures/mock_moodle` into an `os.tmpdir()` copy (see `batch-chaos-isolation.test.ts`).
 - **Error codes are structured:** PHP reports `errorCode` (`IntrospectionException::codeOf`) and TypeScript maps errors via `resolveErrorCode` (`utils/error-code-utils.ts`). Never classify failures by matching message text.
 - **Keep docs in sync:** a change to the public API or to an error code updates `docs/api-reference.md` / `docs/errors.md`, and the affected script in `examples/`.

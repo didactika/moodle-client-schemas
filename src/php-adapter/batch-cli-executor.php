@@ -136,7 +136,11 @@ if (empty($options['moodle-root'])) {
 $rawMoodleRoot = $options['moodle-root'];
 $moodleRoot    = realpath($rawMoodleRoot) ?: $rawMoodleRoot;
 
-// 2. Headless Bootstrap (legacy syntax normalization runs beforehand on a disposable copy, see normalize-cli.php)
+// 2. Headless Bootstrap. Moodle < 4.0 is compiled from a PHP 8 normalized version of each file, built in memory as it is included
+require_once __DIR__ . '/bootstrap/legacy-syntax-stream-wrapper.php';
+if (\Didactika\MoodleClientSchemas\Bootstrap\SyntaxNormalizer::isLegacyMoodle($moodleRoot)) {
+    \Didactika\MoodleClientSchemas\Bootstrap\LegacySyntaxStreamWrapper::register();
+}
 require_once __DIR__ . '/bootstrap/headless-bootstrap.php';
 
 \Didactika\MoodleClientSchemas\Bootstrap\HeadlessBootstrap::initialize($moodleRoot);

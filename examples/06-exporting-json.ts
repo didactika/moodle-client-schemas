@@ -14,8 +14,8 @@ const output = process.env.OUTPUT ?? "./moodle-schemas.json";
 async function main() {
     const { schemas, errors } = await extractWebservice({ moodlePath });
 
-    // Sorting makes the file stable, so version-to-version diffs stay small. In core Moodle the one
-    // value that changes on every run is the timestart default of core_calendar_create_calendar_events
+    // Sorting makes the file stable, so version-to-version diffs stay small. Since Moodle 3.5 the one
+    // core value that changes on every run is the timestart default of core_calendar_create_calendar_events
     // (Moodle sets it with time()); see "Values that depend on the site or the clock" in
     // docs/api-reference.md.
     const sorted = [...schemas].sort((a, b) => a.name.localeCompare(b.name));

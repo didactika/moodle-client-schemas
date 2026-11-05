@@ -2,8 +2,6 @@
  * Ephemeral per-extraction runtime prepared before invoking the PHP sandbox.
  */
 export interface ExtractionRuntime {
-    /** Moodle root handed to the PHP sandbox (the original path, or a normalized disposable copy for Moodle < 4.0) */
-    moodleRoot: string;
     /** Scratch dataroot exported to PHP through MOODLE_SCHEMAS_DATAROOT */
     dataroot: string;
     /** Temporary directory owning every artifact of this run; removed on disposal */

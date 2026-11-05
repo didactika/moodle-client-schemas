@@ -147,7 +147,7 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
         expect(result.errors[0].message).toContain('Class undefined in PHP sandbox');
     });
 
-    describe('when the extraction runtime cannot be prepared (copy of a Moodle < 4.0 codebase)', () => {
+    describe('when the extraction runtime cannot be prepared (scratch directory in the system temp folder)', () => {
         const moodlePath = path.resolve('./test/fixtures/mock_moodle');
 
         beforeEach(() => {
@@ -163,9 +163,9 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
             );
         });
 
-        it('should resolve with PERMISSION_DENIED instead of rejecting when a file cannot be copied', async () => {
+        it('should resolve with PERMISSION_DENIED instead of rejecting when the temp folder is not writable', async () => {
             (ExtractionRuntime.prepareExtractionRuntime as jest.Mock).mockRejectedValueOnce(
-                Object.assign(new Error("EACCES: permission denied, open '/var/www/moodle/config.php'"), { code: 'EACCES' })
+                Object.assign(new Error("EACCES: permission denied, mkdtemp '/tmp/moodle-client-schemas-XXXXXX'"), { code: 'EACCES' })
             );
 
             const result = await extractWebservice({ moodlePath });
@@ -177,12 +177,12 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
                 [undefined, 'PERMISSION_DENIED']
             ]);
             expect(result.errors[1].message).toContain('Could not prepare the extraction runtime');
-            expect(result.errors[1].message).toContain('config.php');
+            expect(result.errors[1].message).toContain('mkdtemp');
         });
 
-        it('should resolve with INTROSPECTION_FAILED when the legacy normalization fails or times out', async () => {
+        it('should resolve with INTROSPECTION_FAILED for any other failure, such as a full disk', async () => {
             (ExtractionRuntime.prepareExtractionRuntime as jest.Mock).mockRejectedValueOnce(
-                new Error('Legacy syntax normalization failed: Command failed: php normalize-cli.php')
+                Object.assign(new Error("ENOSPC: no space left on device, mkdir '/tmp/moodle-client-schemas-XXXXXX/dataroot'"), { code: 'ENOSPC' })
             );
 
             const result = await extractWebservice({ moodlePath });
@@ -190,7 +190,7 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
             expect(result.schemas).toEqual([]);
             const runtimeError = result.errors.find((e) => e.serviceName === undefined);
             expect(runtimeError?.code).toBe('INTROSPECTION_FAILED');
-            expect(runtimeError?.message).toContain('Legacy syntax normalization failed');
+            expect(runtimeError?.message).toContain('no space left on device');
         });
     });
 
