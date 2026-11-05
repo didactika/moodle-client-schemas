@@ -92,6 +92,82 @@ class get_files extends external_api {
         });
     });
 
+    describe('with defaults that Moodle computes from the site configuration or the clock', () => {
+        let moodleCopy: string;
+        let runWindow: { start: number; end: number };
+        let runs: Awaited<ReturnType<typeof extractWebservice>>[];
+
+        const paramsOf = (run: Awaited<ReturnType<typeof extractWebservice>>) =>
+            (run.schemas[0].parameters as ObjectSchemaNode).keys as Record<string, ValueSchemaNode>;
+
+        beforeAll(async () => {
+            moodleCopy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'defaults_moodle_')), 'moodle');
+            fs.cpSync(MOCK_MOODLE_DIR, moodleCopy, { recursive: true });
+            const pluginDir = path.join(moodleCopy, 'mod/defaults');
+            fs.mkdirSync(path.join(pluginDir, 'db'), { recursive: true });
+            fs.mkdirSync(path.join(pluginDir, 'classes/external'), { recursive: true });
+            fs.writeFileSync(path.join(pluginDir, 'db/services.php'), `<?php
+$functions = [
+    'mod_defaults_create_item' => [
+        'classname'   => 'mod_defaults\\external\\create_item',
+        'methodname'  => 'execute',
+        'description' => 'Defaults read from the site configuration and the clock, as core_course_create_courses does',
+        'type'        => 'write'
+    ]
+];
+`);
+            fs.writeFileSync(path.join(pluginDir, 'classes/external/create_item.php'), `<?php
+namespace mod_defaults\\external;
+
+use core_external\\external_api;
+use core_external\\external_function_parameters;
+use core_external\\external_value;
+
+class create_item extends external_api {
+    public static function execute_parameters(): external_function_parameters {
+        global $CFG;
+        $courseconfig = get_config('moodlecourse');
+        return new external_function_parameters([
+            'format'    => new external_value(PARAM_PLUGIN, 'Course format', VALUE_DEFAULT, $courseconfig->format),
+            'lang'      => new external_value(PARAM_SAFEDIR, 'Language', VALUE_DEFAULT, $CFG->lang),
+            'timestart' => new external_value(PARAM_INT, 'Start time', VALUE_DEFAULT, time())
+        ]);
+    }
+
+    public static function execute_returns(): external_value {
+        return new external_value(PARAM_BOOL, 'Success');
+    }
+}
+`);
+            const start = Math.floor(Date.now() / 1000);
+            runs = [
+                await extractWebservice({ moodlePath: moodleCopy, services: ['mod_defaults_*'] }),
+                await extractWebservice({ moodlePath: moodleCopy, services: ['mod_defaults_*'] })
+            ];
+            runWindow = { start, end: Math.ceil(Date.now() / 1000) };
+        });
+
+        afterAll(() => {
+            fs.rmSync(path.dirname(moodleCopy), { recursive: true, force: true });
+        });
+
+        it('reports the simulated site: null for a plugin setting never saved, the simulated $CFG value otherwise', () => {
+            expect(runs[0].errors).toEqual([]);
+            expect(paramsOf(runs[0]).format.default).toBeNull();
+            expect(paramsOf(runs[0]).lang.default).toBe('en');
+        });
+
+        it('differs between two extractions only in the default computed with time()', () => {
+            for (const run of runs) {
+                const params = paramsOf(run);
+                expect(params.timestart.default).toBeGreaterThanOrEqual(runWindow.start);
+                expect(params.timestart.default).toBeLessThanOrEqual(runWindow.end);
+                delete params.timestart.default;
+            }
+            expect(runs[1]).toEqual(runs[0]);
+        });
+    });
+
     describe('with the Moodle 5.1+ layout (web code under public/, lib/components.json at the root)', () => {
         let moodleRoot: string;
 

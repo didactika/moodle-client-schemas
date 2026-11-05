@@ -282,7 +282,7 @@ type WebServiceReturnSchema = WebServiceValueSchema | WebServiceObjectSchema | W
 | `type` | Value of the `PARAM_*` constant, lowercase (`PARAM_INT` is `'int'`, `PARAM_RAW_TRIMMED` is `'raw_trimmed'`). |
 | `primitiveType` | JSON primitive the value travels as. See [`resolvePrimitiveType`](#resolveprimitivetypetype). |
 | `required` | `1` = `VALUE_REQUIRED`, `2` = `VALUE_OPTIONAL`, `0` = `VALUE_DEFAULT` (optional, Moodle fills in `default`). |
-| `default` | Value Moodle uses when a `VALUE_DEFAULT` parameter is omitted; `null` otherwise. |
+| `default` | Value Moodle uses when a `VALUE_DEFAULT` parameter is omitted; `null` otherwise. Defaults Moodle reads from the site configuration or the clock are not your site's: see [Values that depend on the site or the clock](#values-that-depend-on-the-site-or-the-clock). |
 | `allownull` | Whether `null` is accepted (`NULL_ALLOWED`). Moodle's default for `external_value` is `true`. |
 | `keys` | Child nodes of an object, in declaration order. |
 | `content` | Node describing every element of an array. |
@@ -346,6 +346,25 @@ A real extracted schema:
   }
 }
 ```
+
+### Values that depend on the site or the clock
+
+Signatures are captured in a simulated site with no database. `$CFG` holds a fixed set of
+values (`lang` is `en`, `calendartype` is `gregorian`), and every other setting reads as
+never saved: `get_config('plugin', 'name')` returns `false` and `get_config('plugin')` an
+empty object. When a signature method computes something from the site configuration or
+from the current time, the schema shows what the simulated site produced, not what your
+site would:
+
+| Service | Field | Extracted value | On a real site |
+| --- | --- | --- | --- |
+| `core_course_create_courses` | `format`, `showgrades`, `newsitems`, `maxbytes`, `showreports`, `visible`, `groupmode`, `groupmodeforce` (`default`) | `null` | The course defaults set under *Site administration > Courses > Course default settings* |
+| `core_user_create_users` | `lang`, `calendartype` (`default`) | `"en"`, `"gregorian"` | The site language and calendar type |
+| `core_calendar_create_calendar_events` | `timestart` (`default`) | The time of the extraction | The time of the request. It changes on every extraction, so two runs over the same codebase differ in this value only |
+| `mod_assign_save_submission`, `mod_assign_save_grade`, `mod_assign_save_grades` | keys of `plugindata` | Every installed submission or feedback plugin, since none has its `disabled` setting saved | Only the plugins enabled on the site |
+
+The list was checked against Moodle 4.5, 5.2 and 5.3 by running the extraction with
+different simulated values and comparing the results. Plugins can add their own cases.
 
 ### Telling node kinds apart
 

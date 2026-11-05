@@ -85,4 +85,18 @@ describe('JIT Autoloader and Bidirectional Shimming Unit Tests', () => {
     const { stdout } = await execFileAsync('php', ['-r', phpCode]);
     expect(stdout.trim()).toBe('OK');
   });
+
+  it('should return the plugin settings as an object when get_config is called without a name, as Moodle does', async () => {
+    const phpCode = `
+      require_once '${JIT_AUTOLOADER_SCRIPT}';
+      \\Didactika\\MoodleClientSchemas\\Autoloader\\JitAutoloader::register();
+      \\Didactika\\MoodleClientSchemas\\Autoloader\\JitAutoloader::registerShims();
+      $CFG = (object) ['forced_plugin_settings' => ['enrol_self' => ['status' => '1']]];
+
+      echo json_encode([\\get_config('moodlecourse'), \\core\\get_config('enrol_self'), \\get_config('enrol_self', 'status')]);
+    `;
+
+    const { stdout } = await execFileAsync('php', ['-r', phpCode]);
+    expect(JSON.parse(stdout)).toEqual([{}, { status: '1' }, '1']);
+  });
 });

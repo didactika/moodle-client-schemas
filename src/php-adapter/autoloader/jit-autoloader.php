@@ -302,10 +302,15 @@ class JitAutoloader {
             if (!function_exists("get_config")) {
                 function get_config($plugin = "core", $name = null) {
                     global $CFG;
-                    if (!empty($name) && isset($CFG->$name)) {
+                    // Without a name Moodle returns every setting of the plugin as an object; with no
+                    // config table here, only the forced settings exist.
+                    if (empty($name)) {
+                        return (object) ($CFG->forced_plugin_settings[$plugin] ?? []);
+                    }
+                    if (isset($CFG->$name)) {
                         return $CFG->$name;
                     }
-                    if (!empty($plugin) && !empty($name) && isset($CFG->forced_plugin_settings[$plugin][$name])) {
+                    if (!empty($plugin) && isset($CFG->forced_plugin_settings[$plugin][$name])) {
                         return $CFG->forced_plugin_settings[$plugin][$name];
                     }
                     return false;
