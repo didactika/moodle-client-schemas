@@ -92,4 +92,46 @@ class get_files extends external_api {
         });
     });
 
+    describe('with the Moodle 5.1+ layout (web code under public/, lib/components.json at the root)', () => {
+        let moodleRoot: string;
+
+        beforeAll(() => {
+            moodleRoot = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'public_moodle_')), 'moodle');
+            const publicDir = path.join(moodleRoot, 'public');
+            fs.cpSync(MOCK_MOODLE_DIR, publicDir, { recursive: true });
+            fs.rmSync(path.join(publicDir, 'lib/components.json'));
+            fs.writeFileSync(path.join(publicDir, 'version.php'), `<?php
+defined('MOODLE_INTERNAL') || die();
+
+$version  = 2025100600.00;
+$release  = '5.1 (Build: 20251006)';
+$branch   = '501';
+$maturity = MATURITY_STABLE;
+`);
+            fs.mkdirSync(path.join(moodleRoot, 'lib'));
+            fs.writeFileSync(path.join(moodleRoot, 'lib/components.json'), JSON.stringify({
+                plugintypes: { mod: 'public/mod' },
+                subsystems: { external: 'public/lib/external' }
+            }));
+        });
+
+        afterAll(() => {
+            fs.rmSync(path.dirname(moodleRoot), { recursive: true, force: true });
+        });
+
+        it('extracts every service when moodlePath is the root that contains public/', async () => {
+            const { schemas, errors } = await extractWebservice({ moodlePath: moodleRoot, services: ['*'] });
+
+            expect(errors).toEqual([]);
+            expect(schemas.map((s) => s.name)).toEqual(['mod_sample_get_items']);
+        });
+
+        it('returns the same result when moodlePath is the public/ folder ($CFG->dirroot)', async () => {
+            const fromRoot = await extractWebservice({ moodlePath: moodleRoot, services: ['*'] });
+            const fromPublic = await extractWebservice({ moodlePath: path.join(moodleRoot, 'public'), services: ['*'] });
+
+            expect(fromPublic).toEqual(fromRoot);
+        });
+    });
+
 });

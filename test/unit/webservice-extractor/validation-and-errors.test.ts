@@ -1,3 +1,5 @@
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { extractWebservice } from '../../../src/webservice-extractor';
 import * as PhpRuntime from '../../../src/webservice-extractor/adapter/php-runtime';
@@ -288,6 +290,51 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
         expect(result.errors[0].code).toBe('INVALID_MOODLE_PATH');
         expect(result.errors[0].message).toContain('is not a direct Moodle root');
         expect(result.errors[0].message).toContain('mock_moodle');
+    });
+
+    describe('when moodlePath is a folder named public', () => {
+        let baseDir: string;
+
+        beforeEach(() => {
+            baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'public_path_'));
+            fs.mkdirSync(path.join(baseDir, 'public'));
+            fs.writeFileSync(path.join(baseDir, 'public/version.php'), "<?php\n$release = '5.1 (Build: 20251006)';\n");
+            (PhpRuntime.validatePhpRuntime as jest.Mock).mockResolvedValue({ valid: true, binaryPath: 'php' });
+            (Scanner.findFiles as jest.Mock).mockResolvedValue([]);
+        });
+
+        afterEach(() => {
+            fs.rmSync(baseDir, { recursive: true, force: true });
+        });
+
+        it('extracts from the parent folder when it is a Moodle 5.1+ root (lib/components.json next to public/)', async () => {
+            fs.mkdirSync(path.join(baseDir, 'lib'));
+            fs.writeFileSync(path.join(baseDir, 'lib/components.json'), '{"plugintypes": {"mod": "public/mod"}}');
+
+            await extractWebservice({ moodlePath: path.join(baseDir, 'public') });
+
+            expect(Scanner.findFiles).toHaveBeenCalledWith(baseDir, ['*/db/services.php']);
+        });
+
+        it('keeps the folder itself when its parent is not a Moodle 5.1+ root', async () => {
+            await extractWebservice({ moodlePath: path.join(baseDir, 'public') });
+
+            expect(Scanner.findFiles).toHaveBeenCalledWith(path.join(baseDir, 'public'), ['*/db/services.php']);
+        });
+
+        it('keeps the folder itself when it has no version.php, even next to lib/components.json', async () => {
+            fs.rmSync(path.join(baseDir, 'public/version.php'));
+            fs.mkdirSync(path.join(baseDir, 'lib'));
+            fs.writeFileSync(path.join(baseDir, 'lib/components.json'), '{"plugintypes": {"mod": "mod"}}');
+            fs.writeFileSync(path.join(baseDir, 'version.php'), "<?php\n$release = '4.5 (Build: 20241007)';\n");
+
+            const result = await extractWebservice({ moodlePath: path.join(baseDir, 'public') });
+
+            expect(Scanner.findFiles).not.toHaveBeenCalled();
+            expect(result.errors).toHaveLength(1);
+            expect(result.errors[0].code).toBe('INVALID_MOODLE_PATH');
+            expect(result.errors[0].message).toContain(path.join(baseDir, 'public'));
+        });
     });
 
 });

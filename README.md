@@ -192,7 +192,7 @@ The `moodlePath` option specifies the local filesystem directory containing the 
    });
    ```
 
-> **Moodle 5+ Support:** The library automatically detects standard Moodle layouts as well as modern Moodle 5+ structures containing a `public/` web root (e.g. `/path/to/moodle/public/lib`), resolving all component paths transparently without extra configuration.
+> **Moodle 5.1+ Support:** The library automatically detects standard Moodle layouts as well as Moodle 5.1+ structures containing a `public/` web root (e.g. `/path/to/moodle/public/lib`), resolving all component paths transparently without extra configuration. `moodlePath` can be either the folder that contains `public/` or `public/` itself.
 
 ---
 

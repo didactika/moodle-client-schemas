@@ -121,9 +121,11 @@ each other.
 | `progress` | `boolean \| (p: WebServiceProgress) => void` | off | `true` prints a live progress card on the terminal; a function receives progress snapshots instead. |
 
 `moodlePath` must point at the Moodle root, the directory containing `version.php`
-(or `public/version.php`). A parent directory that contains one or more Moodle
-installations is rejected with `INVALID_MOODLE_PATH` and a message naming the
-subdirectories found.
+(or `public/version.php`). In Moodle 5.1+ the `public/` folder itself (the web root
+and `$CFG->dirroot`) is accepted too: when it sits next to `lib/components.json`,
+extraction runs from the folder that contains it, so both paths return the same
+result. A parent directory that contains one or more Moodle installations is
+rejected with `INVALID_MOODLE_PATH` and a message naming the subdirectories found.
 
 ### `ExtractWebserviceResult`
 

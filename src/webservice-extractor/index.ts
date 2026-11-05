@@ -189,7 +189,7 @@ async function checkDirectoryReadability(moodlePath: string): Promise<WebService
  * @param {string} filePath - Absolute path to test.
  * @returns {Promise<boolean>} True if file exists.
  */
-async function hasVersionFile(filePath: string): Promise<boolean> {
+async function isExistingFile(filePath: string): Promise<boolean> {
     try {
         const stat = await fs.stat(filePath);
         return stat.isFile();
@@ -205,10 +205,10 @@ async function hasVersionFile(filePath: string): Promise<boolean> {
  * @returns {Promise<boolean>} True if valid direct root.
  */
 async function checkDirectMoodleRoot(moodlePath: string): Promise<boolean> {
-    if (await hasVersionFile(path.join(moodlePath, 'version.php'))) {
+    if (await isExistingFile(path.join(moodlePath, 'version.php'))) {
         return true;
     }
-    return hasVersionFile(path.join(moodlePath, 'public', 'version.php'));
+    return isExistingFile(path.join(moodlePath, 'public', 'version.php'));
 }
 
 /**
@@ -516,6 +516,32 @@ function resolveMoodlePath(rawPath: string): string {
         ? path.join(process.env.HOME ?? '', rawPath.slice(1))
         : rawPath;
     return path.resolve(expanded);
+}
+
+/**
+ * Checks whether a directory is the public/ folder of a Moodle 5.1+ codebase. That release moved the
+ * web code and $CFG->dirroot to <root>/public, but lib/components.json stays at <root>.
+ *
+ * @param {string} moodlePath - Absolute Moodle directory path.
+ * @returns {Promise<boolean>} True if the directory is <root>/public of a Moodle 5.1+ root.
+ */
+async function isPublicFolderOfRoot(moodlePath: string): Promise<boolean> {
+    if (path.basename(moodlePath) !== 'public') {
+        return false;
+    }
+    const hasVersion = await isExistingFile(path.join(moodlePath, 'version.php'));
+    return hasVersion && isExistingFile(path.join(path.dirname(moodlePath), 'lib', 'components.json'));
+}
+
+/**
+ * Resolves the directory to extract from: the public/ folder of a Moodle 5.1+ codebase resolves to
+ * its root, so both paths produce the same result.
+ *
+ * @param {string} moodlePath - Absolute Moodle directory path.
+ * @returns {Promise<string>} Codebase root.
+ */
+async function resolveCodebaseRoot(moodlePath: string): Promise<string> {
+    return (await isPublicFolderOfRoot(moodlePath)) ? path.dirname(moodlePath) : moodlePath;
 }
 
 /**
@@ -996,7 +1022,7 @@ export async function extractWebservice(
 ): Promise<ExtractWebserviceResult> {
     activeExtractions += 1;
     try {
-        const moodlePath = resolveMoodlePath(options.moodlePath);
+        const moodlePath = await resolveCodebaseRoot(resolveMoodlePath(options.moodlePath));
 
         const envError = await checkPreconditions(moodlePath);
         if (envError) {
