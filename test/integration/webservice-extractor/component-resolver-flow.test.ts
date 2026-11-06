@@ -11,7 +11,13 @@ describe('Integration Flow: Multi-Strategy Component Resolution Pipeline', () =>
 
     const moodle20Path = path.join(mockMoodleRoot, 'v20');
     const moodle37Path = path.join(mockMoodleRoot, 'v37');
+    const moodle45Path = path.join(mockMoodleRoot, 'v45');
     const moodle52Path = path.join(mockMoodleRoot, 'v52');
+
+    const writeFile = async (root: string, relativePath: string, content: string): Promise<void> => {
+        await fs.mkdir(path.dirname(path.join(root, relativePath)), { recursive: true });
+        await fs.writeFile(path.join(root, relativePath), content, 'utf-8');
+    };
 
     beforeAll(async () => {
         clearAstCache();
@@ -44,6 +50,18 @@ describe('Integration Flow: Multi-Strategy Component Resolution Pipeline', () =>
         );
         const componentJsonContent = await fs.readFile(path.join(fixturesDir, 'component4.5.json'), 'utf-8');
         await fs.writeFile(path.join(moodle52Path, 'lib/components.json'), componentJsonContent, 'utf-8');
+
+        await writeFile(moodle45Path, 'version.php', `<?php\n$version = 2024100700;\n$release = '4.5 (Build: 20241007)';\n`);
+        await writeFile(moodle45Path, 'lib/components.json', componentJsonContent);
+
+        await writeFile(moodle20Path, 'mod/assign/db/subplugins.php',
+            `<?php\n$subplugins = array('assignsubmission' => 'mod/assign/submission');\n`);
+        await writeFile(moodle37Path, 'mod/quiz/db/subplugins.php',
+            `<?php\n$subplugins = array('quiz' => 'mod/quiz/report', 'quizaccess' => 'mod/quiz/accessrule');\n`);
+        await writeFile(moodle45Path, 'mod/legacy/db/subplugins.php',
+            `<?php\n$subplugins = array('legacysource' => 'mod/legacy/source');\n`);
+        await writeFile(moodle52Path, 'mod/forum/db/subplugins.json',
+            JSON.stringify({ subplugintypes: { forumreport: 'report' } }));
     });
 
     afterAll(async () => {
@@ -105,6 +123,27 @@ describe('Integration Flow: Multi-Strategy Component Resolution Pipeline', () =>
             expect(registry.plugintypes.get('tool')).toBe('admin/tool');
             expect(registry.subsystems.get('group')).toBe('group');
             expect(registry.subsystems.get('core_group')).toBe('group');
+        });
+
+        it('should add the subplugin types of db/subplugins.php before Moodle 3.8, where it is the only format', async () => {
+            const registry20 = await resolverComponent(moodle20Path);
+            const registry37 = await resolverComponent(moodle37Path);
+
+            expect(registry20.plugintypes.get('assignsubmission')).toBe('mod/assign/submission');
+            expect(registry37.plugintypes.get('quiz')).toBe('mod/quiz/report');
+            expect(registry37.plugintypes.get('quizaccess')).toBe('mod/quiz/accessrule');
+        });
+
+        it('should fall back to db/subplugins.php for a plugin without subplugins.json, as Moodle does up to 4.5', async () => {
+            const registry = await resolverComponent(moodle45Path);
+
+            expect(registry.plugintypes.get('legacysource')).toBe('mod/legacy/source');
+        });
+
+        it('should place the subplugintypes of a subplugins.json without plugintypes under the plugin directory', async () => {
+            const registry = await resolverComponent(moodle52Path);
+
+            expect(registry.plugintypes.get('forumreport')).toBe('mod/forum/report');
         });
 
         it('should maintain persistent version-specific maps across sequential multi-version processing', async () => {

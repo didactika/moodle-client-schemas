@@ -1,12 +1,9 @@
 import {
     Program,
-    ExpressionStatement,
-    Assign,
     Array as PhpArray,
     Entry,
     String as PhpString,
     StaticLookup,
-    Variable,
     Name,
     UseGroup,
     UseItem,
@@ -86,111 +83,6 @@ export function assertNoSyntaxErrors(ast: unknown): void {
     if (firstError) {
         throw new Error(firstError.message);
     }
-}
-
-/**
- * Helper to validate if a node is the target variable assignment.
- */
-function isTargetVariable(node: Node | undefined, variableName: string): boolean {
-    if (!node) {
-        return false;
-    }
-    if (node.kind !== 'variable') {
-        return false;
-    }
-    return (node as Variable).name === variableName;
-}
-
-/**
- * Helper to extract the right-side Array from an Assign node.
- */
-function getRightArrayNode(assign: Assign): PhpArray | null {
-    if (!assign.right) {
-        return null;
-    }
-    if (assign.right.kind !== 'array') {
-        return null;
-    }
-    return assign.right as PhpArray;
-}
-
-/**
- * Helper to coordinate the assignment check.
- */
-function checkAssignNodes(assign: Assign, variableName: string): PhpArray | null {
-    if (!isTargetVariable(assign.left, variableName)) {
-        return null;
-    }
-    return getRightArrayNode(assign);
-}
-
-/**
- * Extracts a PhpArray node from an ExpressionStatement containing a variable assignment.
- *
- * @param {ExpressionStatement} stmt - Statement node to inspect.
- * @param {string} variableName - Target variable name (e.g. 'functions').
- * @returns {PhpArray | null} Array node if the assignment matches, otherwise null.
- */
-function extractArrayFromAssign(stmt: ExpressionStatement, variableName: string): PhpArray | null {
-    const assign = stmt.expression as Assign;
-    if (!assign) {
-        return null;
-    }
-    if (assign.kind !== 'assign') {
-        return null;
-    }
-    return checkAssignNodes(assign, variableName);
-}
-
-/**
- * Helper to process a single child node during search.
- */
-function processChildNode(child: Node, variableName: string): PhpArray | null {
-    if (child.kind !== 'expressionstatement') {
-        return null;
-    }
-    return extractArrayFromAssign(child as ExpressionStatement, variableName);
-}
-
-/**
- * Helper to iterate over program children.
- */
-function searchChildrenForArray(children: Node[], variableName: string): PhpArray | null {
-    for (const child of children) {
-        const found = processChildNode(child, variableName);
-        if (found) {
-            return found;
-        }
-    }
-    return null;
-}
-
-/**
- * Locates an assignment to a specific variable name within a Program AST and returns its array node.
- *
- * @example
- * Given PHP source:
- * ```php
- * <?php
- * $functions = array(
- *     'core_user_get_users' => array('classname' => 'core_user_external')
- * );
- * ```
- * In TypeScript:
- * ```ts
- * const functionsArray = findVariableAssignment(ast, 'functions');
- * // Returns the PhpArray AST node representing array('core_user_get_users' => ...)
- * ```
- *
- * @param {Program | Node} program - Root Program AST node.
- * @param {string} variableName - Variable name to search for (e.g., 'functions').
- * @returns {PhpArray | null} The assigned Array node, or null if not found.
- */
-export function findVariableAssignment(program: Program | Node, variableName: string): PhpArray | null {
-    if (!isProgram(program)) {
-        return null;
-    }
-    return searchChildrenForArray(program.children, variableName);
 }
 
 /**

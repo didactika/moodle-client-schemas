@@ -332,6 +332,91 @@ class get_initial extends external_api {
         });
     });
 
+    describe('with a Moodle < 3.8 subplugin type declared in db/subplugins.php', () => {
+        let moodleCopy: string;
+
+        beforeAll(() => {
+            moodleCopy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'subplugins_moodle_')), 'moodle');
+            fs.cpSync(MOCK_MOODLE_DIR, moodleCopy, { recursive: true });
+            fs.rmSync(path.join(moodleCopy, 'lib/components.json'));
+            fs.writeFileSync(path.join(moodleCopy, 'version.php'), `<?php
+defined('MOODLE_INTERNAL') || die();
+
+$version  = 2018051700.00;
+$release  = '3.5 (Build: 20180517)';
+$branch   = '35';
+$maturity = MATURITY_STABLE;
+`);
+            fs.mkdirSync(path.join(moodleCopy, 'lib/classes'));
+            fs.copyFileSync(
+                path.resolve(__dirname, '../../fixtures/component-resolver/component3.7.php'),
+                path.join(moodleCopy, 'lib/classes/component.php')
+            );
+            fs.writeFileSync(path.join(moodleCopy, 'mod/sample/db/subplugins.php'), `<?php
+$subplugins = array('samplesource' => 'mod/sample/source');
+`);
+            const subpluginDir = path.join(moodleCopy, 'mod/sample/source/remote');
+            fs.mkdirSync(path.join(subpluginDir, 'db'), { recursive: true });
+            fs.mkdirSync(path.join(subpluginDir, 'classes/external'), { recursive: true });
+            fs.writeFileSync(path.join(subpluginDir, 'db/services.php'), `<?php
+$functions = array(
+    'samplesource_remote_get_status' => array(
+        'classname'   => 'samplesource_remote\\external\\get_status',
+        'description' => 'Namespaced class of a subplugin',
+        'type'        => 'read'
+    ),
+    'samplesource_remote_get_label' => array(
+        'classname'   => 'samplesource_remote_external',
+        'methodname'  => 'get_label',
+        'description' => 'Class in the externallib.php of a subplugin',
+        'type'        => 'read'
+    )
+);
+`);
+            fs.writeFileSync(path.join(subpluginDir, 'classes/external/get_status.php'), `<?php
+namespace samplesource_remote\\external;
+
+use core_external\\external_api;
+use core_external\\external_function_parameters;
+use core_external\\external_value;
+
+class get_status extends external_api {
+    public static function execute_parameters(): external_function_parameters {
+        return new external_function_parameters([]);
+    }
+
+    public static function execute_returns(): external_value {
+        return new external_value(PARAM_BOOL, 'Online');
+    }
+}
+`);
+            fs.writeFileSync(path.join(subpluginDir, 'externallib.php'), `<?php
+class samplesource_remote_external extends \\core_external\\external_api {
+    public static function get_label_parameters() {
+        return new \\core_external\\external_function_parameters([]);
+    }
+
+    public static function get_label_returns() {
+        return new \\core_external\\external_value(PARAM_TEXT, 'Label');
+    }
+}
+`);
+        });
+
+        afterAll(() => {
+            fs.rmSync(path.dirname(moodleCopy), { recursive: true, force: true });
+        });
+
+        it('resolves the classes of the subplugin like Moodle does', async () => {
+            const { schemas, errors } = await extractWebservice({ moodlePath: moodleCopy, services: ['*'] });
+
+            expect(errors).toEqual([]);
+            expect(schemas.map((s) => s.name).sort()).toEqual([
+                'mod_sample_get_items', 'samplesource_remote_get_label', 'samplesource_remote_get_status'
+            ]);
+        });
+    });
+
     describe('with the Moodle 5.1+ layout (web code under public/, lib/components.json at the root)', () => {
         let moodleRoot: string;
 

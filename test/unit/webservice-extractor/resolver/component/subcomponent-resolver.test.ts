@@ -34,9 +34,50 @@ describe('Unit Test: subcomponent-resolver (Subplugin & Subsystem Branch Discove
         const filePath = path.join(mockMoodlePath, 'lib/editor/tiny/db/subplugins.json');
         await fs.writeFile(filePath, tinyJson, 'utf-8');
 
-        const map = await resolveJsonSubplugins(filePath);
+        const map = await resolveJsonSubplugins(filePath, mockMoodlePath);
 
         expect(map.get('tiny')).toBe('lib/editor/tiny/plugins');
+    });
+
+    it('should place subplugintypes under the plugin directory when the file declares no plugintypes', async () => {
+        const filePath = path.join(mockMoodlePath, 'mod/assign/db/subplugins.json');
+        await fs.writeFile(filePath, JSON.stringify({ subplugintypes: { assignsubmission: 'submission' } }), 'utf-8');
+
+        const map = await resolveJsonSubplugins(filePath, mockMoodlePath);
+
+        expect(map.get('assignsubmission')).toBe('mod/assign/submission');
+    });
+
+    it('should read the subplugin types that subplugins.php assigns one by one', async () => {
+        const filePath = path.join(mockMoodlePath, 'mod/quiz/db/subplugins.php');
+        await fs.writeFile(filePath, `<?php
+$subplugins = array();
+$subplugins['quiz'] = 'mod/quiz/report';
+$subplugins['quizaccess'] = 'mod/quiz/accessrule';
+`, 'utf-8');
+
+        const map = await resolveAstSubplugins(filePath, mockMoodlePath);
+
+        expect([...map.entries()]).toEqual([['quiz', 'mod/quiz/report'], ['quizaccess', 'mod/quiz/accessrule']]);
+    });
+
+    it('should read subplugins.json when a plugin ships both files, and subplugins.php when it has no JSON file', async () => {
+        // The subplugins.php that plugins keep for Moodle < 3.8 usually loads the JSON file at runtime.
+        const assignPhp = path.join(mockMoodlePath, 'mod/assign/db/subplugins.php');
+        const assignJson = path.join(mockMoodlePath, 'mod/assign/db/subplugins.json');
+        const quizPhp = path.join(mockMoodlePath, 'mod/quiz/db/subplugins.php');
+        await fs.writeFile(assignPhp, `<?php
+$subplugins = (array) json_decode(file_get_contents(__DIR__ . '/subplugins.json'))->plugintypes;
+`, 'utf-8');
+        await fs.writeFile(assignJson, JSON.stringify({ plugintypes: { assignsubmission: 'mod/assign/submission' } }), 'utf-8');
+        await fs.writeFile(quizPhp, `<?php\n$subplugins = array('quizaccess' => 'mod/quiz/accessrule');\n`, 'utf-8');
+
+        const map = await resolveAllSubplugins(mockMoodlePath, [assignPhp, quizPhp, assignJson]);
+
+        expect(Object.fromEntries(map)).toEqual({
+            assignsubmission: 'mod/assign/submission',
+            quizaccess: 'mod/quiz/accessrule'
+        });
     });
 
     it('should parse AST from legacy subplugins.php file and extract plugintypes map', async () => {
@@ -83,7 +124,7 @@ $subplugins = array(
         const invalidJsonPath = path.join(mockMoodlePath, 'lib/editor/tiny/db/subplugins.json');
         await fs.writeFile(invalidJsonPath, 'INVALID JSON', 'utf-8');
 
-        const map = await resolveJsonSubplugins(invalidJsonPath);
+        const map = await resolveJsonSubplugins(invalidJsonPath, mockMoodlePath);
         expect(map.size).toBe(0);
     });
 

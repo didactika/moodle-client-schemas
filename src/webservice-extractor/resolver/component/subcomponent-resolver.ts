@@ -1,8 +1,10 @@
 import fs from 'fs/promises';
+import path from 'path';
+import { Node } from 'php-parser';
 import { MoodleSubpluginsJson } from '../../interfaces/component-resolver.interfaces';
 import { getAst } from '../../cache/ast-manager';
-import { findVariableAssignment, extractArrayEntriesMap, extractFieldValue, isProgram } from '../../parser/ast-utils';
-import { Array as PhpArray, Node } from 'php-parser';
+import { extractEntryKey, extractFieldValue } from '../../parser/ast-utils';
+import { collectArrayVariableEntries } from '../../parser/array-variable-collector';
 
 /**
  * Safely parses raw JSON content from a subplugins.json file.
@@ -44,6 +46,54 @@ async function readSubpluginsFile(filePath: string): Promise<MoodleSubpluginsJso
 }
 
 /**
+ * Directory of the plugin that owns a db/subplugins.* file, relative to the Moodle root and with forward slashes.
+ *
+ * @example
+ * ```ts
+ * ownerPluginDir('/var/www/moodle/mod/assign/db/subplugins.json', '/var/www/moodle'); // 'mod/assign'
+ * ```
+ *
+ * @param {string} filePath - Path to the subplugins file.
+ * @param {string} moodlePath - Root path of Moodle repository.
+ * @returns {string} Owner plugin directory.
+ */
+function ownerPluginDir(filePath: string, moodlePath: string): string {
+    const pluginDir = path.dirname(path.dirname(path.resolve(moodlePath, filePath)));
+    return path.relative(moodlePath, pluginDir).split(path.sep).join('/');
+}
+
+/**
+ * Prefixes the directories of `subplugintypes`, which are relative to the plugin, with the plugin directory.
+ *
+ * @param {Record<string, string>} subplugintypes - Subplugin type to directory inside the plugin.
+ * @param {string} pluginDir - Owner plugin directory.
+ * @returns {Record<string, string>} Subplugin type to directory relative to the Moodle root.
+ */
+function underPluginDir(subplugintypes: Record<string, string>, pluginDir: string): Record<string, string> {
+    const dirs: Record<string, string> = {};
+    for (const [type, dir] of Object.entries(subplugintypes)) {
+        dirs[type] = `${pluginDir}/${dir}`;
+    }
+    return dirs;
+}
+
+/**
+ * Selects the subplugin directories of a subplugins.json. `plugintypes` is the key every Moodle that reads the file
+ * understands, and Moodle 5.x warns when it differs from `subplugintypes`; a file with only `subplugintypes`
+ * (relative to the plugin) is read from that key.
+ *
+ * @param {MoodleSubpluginsJson} data - Parsed subplugins.json.
+ * @param {string} pluginDir - Owner plugin directory.
+ * @returns {Record<string, string>} Subplugin type to directory.
+ */
+function declaredSubpluginDirs(data: MoodleSubpluginsJson, pluginDir: string): Record<string, string> {
+    if (data.plugintypes) {
+        return data.plugintypes;
+    }
+    return underPluginDir(data.subplugintypes ?? {}, pluginDir);
+}
+
+/**
  * Populates key-value entries into plugintypes map.
  *
  * @param {Map<string, string>} plugintypes - Target map.
@@ -55,27 +105,6 @@ function populateSubpluginEntries(
 ): void {
     for (const [type, dir] of Object.entries(entries)) {
         plugintypes.set(type, String(dir));
-    }
-}
-
-/**
- * Registers plugintypes entries from a single subplugins JSON definition into the map.
- *
- * @example
- * ```ts
- * const map = new Map<string, string>();
- * registerSubpluginTypes(map, { plugintypes: { tiny: 'lib/editor/tiny/plugins' } });
- * ```
- *
- * @param {Map<string, string>} plugintypes - Target map.
- * @param {MoodleSubpluginsJson | null} data - Parsed subplugins data.
- */
-function registerSubpluginTypes(
-    plugintypes: Map<string, string>,
-    data: MoodleSubpluginsJson | null
-): void {
-    if (data && data.plugintypes) {
-        populateSubpluginEntries(plugintypes, data.plugintypes);
     }
 }
 
@@ -99,48 +128,30 @@ function setSubpluginEntry(map: Map<string, string>, key: string, valueNode: Nod
 }
 
 /**
- * Extracts subplugins definitions from AST Array node into the target map.
- *
- * @example
- * ```ts
- * const map = new Map<string, string>();
- * extractSubpluginsFromArray(map, arrayNode);
- * ```
- *
- * @param {Map<string, string>} map - Target plugintypes map.
- * @param {PhpArray | null} arrayNode - PHP array AST node.
- */
-function extractSubpluginsFromArray(map: Map<string, string>, arrayNode: PhpArray | null): void {
-    if (!arrayNode) {
-        return;
-    }
-    const entries = extractArrayEntriesMap(arrayNode);
-    for (const [key, valueNode] of entries.entries()) {
-        setSubpluginEntry(map, key, valueNode);
-    }
-}
-
-/**
  * Parses modern subplugins.json file and returns its declared plugintypes.
  *
  * @example
  * ```ts
- * const map = await resolveJsonSubplugins('/path/to/lib/editor/tiny/db/subplugins.json');
+ * const map = await resolveJsonSubplugins('/var/www/moodle/lib/editor/tiny/db/subplugins.json', '/var/www/moodle');
  * map.get('tiny'); // 'lib/editor/tiny/plugins'
  * ```
  *
  * @param {string} filePath - Absolute path to subplugins.json.
+ * @param {string} moodlePath - Root path of Moodle repository.
  * @returns {Promise<Map<string, string>>} Extracted plugintypes map.
  */
-export async function resolveJsonSubplugins(filePath: string): Promise<Map<string, string>> {
+export async function resolveJsonSubplugins(filePath: string, moodlePath: string): Promise<Map<string, string>> {
     const map = new Map<string, string>();
     const data = await readSubpluginsFile(filePath);
-    registerSubpluginTypes(map, data);
+    if (data) {
+        populateSubpluginEntries(map, declaredSubpluginDirs(data, ownerPluginDir(filePath, moodlePath)));
+    }
     return map;
 }
 
 /**
- * Parses legacy subplugins.php file using cached AST and returns its declared plugintypes.
+ * Parses legacy subplugins.php file using cached AST and returns its declared plugintypes. `$subplugins` is
+ * followed like `$functions`; a file that computes it (e.g. by loading subplugins.json) yields nothing.
  *
  * @example
  * ```ts
@@ -148,21 +159,19 @@ export async function resolveJsonSubplugins(filePath: string): Promise<Map<strin
  * map.get('quizaccess'); // 'mod/quiz/accessrule'
  * ```
  *
- * @param {string} relativePath - Relative path to subplugins.php.
+ * @param {string} filePath - Path to subplugins.php, absolute or relative to the Moodle root.
  * @param {string} moodlePath - Root path of Moodle repository.
  * @returns {Promise<Map<string, string>>} Extracted plugintypes map.
  */
 export async function resolveAstSubplugins(
-    relativePath: string,
+    filePath: string,
     moodlePath: string
 ): Promise<Map<string, string>> {
     const map = new Map<string, string>();
-    const ast = await getAst(relativePath, moodlePath).catch(() => null);
-    if (!isProgram(ast)) {
-        return map;
+    const ast = await getAst(filePath, moodlePath).catch(() => null);
+    for (const entry of collectArrayVariableEntries(ast as Node, 'subplugins')) {
+        setSubpluginEntry(map, extractEntryKey(entry) as string, entry.value);
     }
-    const subpluginsArray = findVariableAssignment(ast, 'subplugins');
-    extractSubpluginsFromArray(map, subpluginsArray);
     return map;
 }
 
@@ -184,27 +193,81 @@ function mergeSubpluginMaps(target: Map<string, string>, source: Map<string, str
 }
 
 /**
+ * Checks whether a subplugins file is the JSON format.
+ *
+ * @param {string} filePath - Path to a db/subplugins.* file.
+ * @returns {boolean} True for subplugins.json.
+ */
+function isJsonFile(filePath: string): boolean {
+    return filePath.endsWith('.json');
+}
+
+/**
+ * Checks whether a subplugins file should be the one read for its plugin: the first found, or the JSON file.
+ *
+ * @param {Map<string, string>} byPlugin - File selected so far for each plugin directory.
+ * @param {string} pluginDir - Plugin directory of the file.
+ * @param {string} file - Candidate subplugins file.
+ * @returns {boolean} True when the file replaces the current selection.
+ */
+function isPreferredSubpluginFile(byPlugin: Map<string, string>, pluginDir: string, file: string): boolean {
+    return !byPlugin.has(pluginDir) || isJsonFile(file);
+}
+
+/**
+ * Keeps one subplugins file per plugin, the one Moodle reads: subplugins.json, or subplugins.php when the plugin has
+ * no JSON file (the only format before Moodle 3.8 and a fallback up to 4.5). Plugins that support Moodle < 3.8 and
+ * ship both usually make subplugins.php load the JSON file, so both declare the same types.
+ *
+ * @param {string[]} subpluginFiles - Discovered db/subplugins.json and db/subplugins.php files.
+ * @returns {string[]} One file per plugin.
+ */
+function selectSubpluginFiles(subpluginFiles: string[]): string[] {
+    const byPlugin = new Map<string, string>();
+    for (const file of subpluginFiles) {
+        const pluginDir = path.dirname(path.dirname(file));
+        if (isPreferredSubpluginFile(byPlugin, pluginDir, file)) {
+            byPlugin.set(pluginDir, file);
+        }
+    }
+    return [...byPlugin.values()];
+}
+
+/**
+ * Reads the subplugin types of one db/subplugins.json or db/subplugins.php file.
+ *
+ * @param {string} filePath - Path to the subplugins file.
+ * @param {string} moodlePath - Root path of Moodle repository.
+ * @returns {Promise<Map<string, string>>} Declared plugintypes map.
+ */
+function resolveSubpluginFile(filePath: string, moodlePath: string): Promise<Map<string, string>> {
+    return isJsonFile(filePath)
+        ? resolveJsonSubplugins(filePath, moodlePath)
+        : resolveAstSubplugins(filePath, moodlePath);
+}
+
+/**
  * Aggregates all provided subplugin file definitions into a combined plugintypes map.
  *
  * @example
  * ```ts
  * const map = await resolveAllSubplugins('/var/www/moodle', [
  *     '/var/www/moodle/lib/editor/tiny/db/subplugins.json',
- *     '/var/www/moodle/mod/quiz/db/subplugins.json'
+ *     '/var/www/moodle/mod/quiz/db/subplugins.php'
  * ]);
  * ```
  *
- * @param {string} _moodlePath - Root path of Moodle repository.
- * @param {string[]} subpluginFiles - Array of discovered subplugin file paths.
+ * @param {string} moodlePath - Root path of Moodle repository.
+ * @param {string[]} subpluginFiles - Array of discovered db/subplugins.json and db/subplugins.php files.
  * @returns {Promise<Map<string, string>>} Combined plugintypes map.
  */
 export async function resolveAllSubplugins(
-    _moodlePath: string,
+    moodlePath: string,
     subpluginFiles: string[] = []
 ): Promise<Map<string, string>> {
     const combined = new Map<string, string>();
-    for (const file of subpluginFiles) {
-        const subMap = await resolveJsonSubplugins(file);
+    for (const file of selectSubpluginFiles(subpluginFiles)) {
+        const subMap = await resolveSubpluginFile(file, moodlePath);
         mergeSubpluginMaps(combined, subMap);
     }
     return combined;

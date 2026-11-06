@@ -2,14 +2,13 @@ import AstParser from '../../../../src/webservice-extractor/parser/ast-parser';
 import {
     isProgram,
     assertNoSyntaxErrors,
-    findVariableAssignment,
     extractStringLiteral,
     extractEntryKey,
     extractArrayEntriesMap,
     extractFieldValue,
     collectClassImports
 } from '../../../../src/webservice-extractor/parser/ast-utils';
-import { Entry, Array as PhpArray, Node } from 'php-parser';
+import { Entry, Array as PhpArray, Node, Program, ExpressionStatement, Assign } from 'php-parser';
 
 describe('Unit Test: ast-utils (Generic AST Helpers)', () => {
 
@@ -47,87 +46,6 @@ describe('Unit Test: ast-utils (Generic AST Helpers)', () => {
             expect(isProgram({ kind: 'program', children: null })).toBe(false);
             expect(isProgram({ kind: 'program', children: 'not_an_array' })).toBe(false);
             expect(isProgram({ kind: 'program' })).toBe(false);
-        });
-    });
-
-    describe('findVariableAssignment', () => {
-        it('should locate and return the PhpArray node assigned to a given variable name', () => {
-            const ast = {
-                kind: 'program',
-                children: [
-                    {
-                        kind: 'expressionstatement',
-                        expression: {
-                            kind: 'assign',
-                            left: { kind: 'variable', name: 'functions' },
-                            right: { kind: 'array', items: [] }
-                        }
-                    }
-                ]
-            };
-
-            const result = findVariableAssignment(ast as unknown as Node, 'functions');
-            expect(result).toBeDefined();
-            expect(result?.kind).toBe('array');
-        });
-
-        it('should return null when the target variable does not exist or is assigned to a non-array', () => {
-            const astWithString = {
-                kind: 'program',
-                children: [
-                    {
-                        kind: 'expressionstatement',
-                        expression: {
-                            kind: 'assign',
-                            left: { kind: 'variable', name: 'functions' },
-                            right: { kind: 'string', value: 'not_an_array' }
-                        }
-                    }
-                ]
-            };
-
-            expect(findVariableAssignment(astWithString as unknown as Node, 'functions')).toBeNull();
-            expect(findVariableAssignment(astWithString as unknown as Node, 'non_existent_var')).toBeNull();
-        });
-
-        it('should ignore statements that are not ExpressionStatements or assignments to other variables', () => {
-            const astWithOtherStatements = {
-                kind: 'program',
-                children: [
-                    { kind: 'inline', value: 'echo "hello";' },
-                    {
-                        kind: 'expressionstatement',
-                        expression: {
-                            kind: 'bin',
-                            type: '||',
-                            left: { kind: 'call', what: { kind: 'name', name: 'defined' } }
-                        }
-                    },
-                    {
-                        kind: 'expressionstatement',
-                        expression: {
-                            kind: 'assign',
-                            left: { kind: 'variable', name: 'other_variable' },
-                            right: { kind: 'array', items: [] }
-                        }
-                    },
-                    {
-                        kind: 'expressionstatement',
-                        expression: {
-                            kind: 'assign',
-                            left: { kind: 'propertylookup', what: { kind: 'variable', name: 'this' } },
-                            right: { kind: 'array', items: [] }
-                        }
-                    }
-                ]
-            };
-
-            expect(findVariableAssignment(astWithOtherStatements as unknown as Node, 'functions')).toBeNull();
-        });
-
-        it('should return null if the input is not a valid Program AST', () => {
-            expect(findVariableAssignment(null as unknown as Node, 'functions')).toBeNull();
-            expect(findVariableAssignment({} as unknown as Node, 'functions')).toBeNull();
         });
     });
 
@@ -183,9 +101,10 @@ use local_a\\external\\get_thing;
 use local_a\\external as ext;
 use local_b\\external\\{first, second as renamed};
 use function local_a\\helper;
-$x = [get_thing::class, ext\\other::class, renamed::CLASS, \\get_thing::class, helper::class, 'get_thing'];`) as Node;
+$x = [get_thing::class, ext\\other::class, renamed::CLASS, \\get_thing::class, helper::class, 'get_thing'];`) as Program;
             const imports = collectClassImports(ast);
-            const items = (findVariableAssignment(ast, 'x') as PhpArray).items as Entry[];
+            const assign = (ast.children[ast.children.length - 1] as ExpressionStatement).expression as Assign;
+            const items = (assign.right as PhpArray).items as Entry[];
 
             expect(items.map((item) => extractStringLiteral(item.value, imports))).toEqual([
                 'local_a\\external\\get_thing',

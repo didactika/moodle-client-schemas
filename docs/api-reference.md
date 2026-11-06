@@ -206,7 +206,9 @@ when stdout is not a TTY.
    such as a concatenated `classname` or a definition held in a variable, is reported as
    an `INTROSPECTION_FAILED` error with its `serviceName`, not dropped.
 3. **Resolve the class file**, through `classpath`, PSR-4 autoloading of `classes/`,
-   subplugins (`db/subplugins.json` / `.php`) and core subsystems. In Moodle 4.0+, a
+   subplugins and core subsystems. Subplugin types are read from each plugin's
+   `db/subplugins.json`, or from `db/subplugins.php` when it has no JSON file, as Moodle
+   does (the only format before 3.8, and a fallback up to 4.5). In Moodle 4.0+, a
    missing `methodname` defaults to `execute`.
 4. **Introspect** each service in a headless PHP sandbox. The sandbox calls the real
    `{methodname}_parameters()` and `{methodname}_returns()` and serializes the

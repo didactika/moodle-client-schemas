@@ -155,25 +155,21 @@ function mergeDiscoveredSubplugins(
 }
 
 /**
- * Enriches plugintypes map with subplugin branches discovered via Scanner.
+ * Enriches plugintypes map with subplugin branches discovered via Scanner. Every Moodle version declares them in
+ * the plugins themselves (db/subplugins.php before 3.8, db/subplugins.json since), never in the core lists.
  *
- * @param {StrategyConfig} strategy - Resolution strategy.
  * @param {Map<string, string>} plugintypes - Target map to enrich.
  * @param {string} moodlePath - Root path of Moodle repository.
  */
 async function enrichWithSubplugins(
-    strategy: StrategyConfig,
     plugintypes: Map<string, string>,
     moodlePath: string
 ): Promise<void> {
-    if (strategy.type !== 'json') {
-        return;
-    }
     const subFiles = await findFiles(
         moodlePath,
         // A single pattern covers every depth ('*' spans path separators); stacking deeper variants
         // only multiplied regex backtracking on every scanned path.
-        ['*/db/subplugins.json'],
+        ['*/db/subplugins.json', '*/db/subplugins.php'],
         DEFAULT_IGNORED_DIRS
     );
     const subMap = await resolveAllSubplugins(moodlePath, subFiles);
@@ -195,7 +191,7 @@ async function buildComponentRegistry(moodlePath: string): Promise<ComponentMapR
     const version = await resolveVersion(moodlePath);
     const strategy = determineStrategy(version);
     const plugintypes = await dispatchPlugintypesResolution(strategy, moodlePath);
-    await enrichWithSubplugins(strategy, plugintypes, moodlePath);
+    await enrichWithSubplugins(plugintypes, moodlePath);
     const subsystems = await dispatchSubsystemsResolution(strategy, moodlePath);
 
     const registry: ComponentMapRegistry = { plugintypes, subsystems };

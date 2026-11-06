@@ -158,7 +158,7 @@ src/
     │       ├── class-component-resolver.ts
     │       ├── json-component-resolver.ts
     │       ├── legacy-moodlelib-resolver.ts
-    │       ├── subcomponent-resolver.ts
+    │       ├── subcomponent-resolver.ts  Subplugin types from db/subplugins.json or db/subplugins.php
     │       └── subsystem-resolver.ts
     ├── scanner/
     │   └── scanner.ts            Symlink-aware recursive finder for **/db/services.php
@@ -194,7 +194,7 @@ npm run typecheck          # Type check entire codebase with tsc --noEmit
 npm run format             # Format source files with Prettier
 npm run test:unit          # Run unit test suites
 npm run test:coverage      # Run test suites with coverage report
-npm test                   # Run full verification (45 unit & integration test suites, 323 tests)
+npm test                   # Run full verification (45 unit & integration test suites, 326 tests)
 ```
 
 ## Gotchas & Rules

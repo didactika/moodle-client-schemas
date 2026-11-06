@@ -594,7 +594,7 @@ More scripts in [examples/](examples/).
 4. **Class Resolver:** Multi-tier path discovery:
    - **Explicit Classpath:** Directly resolves explicit `classpath` attributes relative to repository root.
    - **Modern PSR-4:** Resolves component namespaces using `lib/components.json` or `core_component` class mapping.
-   - **Subplugin Hierarchy:** Dynamically discovers subplugin directories from `db/subplugins.json`.
+   - **Subplugin Hierarchy:** Dynamically discovers subplugin directories from each plugin's `db/subplugins.json` (`plugintypes`, or `subplugintypes` relative to the plugin), or from `db/subplugins.php` when the plugin has no JSON file (Moodle < 3.8, and a fallback up to 4.5).
    - **Core Subsystems:** Locates subsystem handlers in `lib/classes/*_external.php` or modern `lib/external/externallib.php`.
 5. **Sandboxed PHP Introspector:** Streams every service through one `batch-cli-executor.php` process (inactivity watchdog per service) on top of `headless-bootstrap.php`, invoking `classname::methodname_parameters()` and `classname::methodname_returns()` strictly. Services left pending by a crash or stall are retried with `cli-executor.php` in isolated processes (bounded by `concurrency`). For Moodle < 4.0, `legacy-syntax-stream-wrapper.php` serves every included file rewritten for PHP 8 syntax compatibility, in memory, so nothing is copied or written.
 
