@@ -1,5 +1,6 @@
 import { extractServices } from '../../../../src/webservice-extractor/extractor/service-extractor';
 import { MoodleService } from '../../../../src/webservice-extractor/interfaces/service-extractor.interfaces';
+import AstParser from '../../../../src/webservice-extractor/parser/ast-parser';
 
 // Valid Fixtures
 import formatStandardMoodle2 from '../../../fixtures/services/format-standard-moodle-2.json';
@@ -16,7 +17,7 @@ describe('Unit Test: service-extractor', () => {
     describe('Valid Cases (Happy Paths & Moodle Evolution)', () => {
 
         it('should extract services with legacy format (Moodle 2.x - 3.x with classpath and explicit methodname)', () => {
-            const services: MoodleService[] = extractServices(formatStandardMoodle2);
+            const services: MoodleService[] = extractServices(formatStandardMoodle2).services;
 
             expect(services).toEqual([
                 {
@@ -31,7 +32,7 @@ describe('Unit Test: service-extractor', () => {
         });
 
         it('should extract modern services (Moodle >= 4.0 with ::class and implicit "execute" methodname)', () => {
-            const services: MoodleService[] = extractServices(formatStandardMoodle5);
+            const services: MoodleService[] = extractServices(formatStandardMoodle5).services;
 
             expect(services).toEqual([
                 {
@@ -48,7 +49,7 @@ describe('Unit Test: service-extractor', () => {
         });
 
         it('should accept null description, custom string type, and minimal service definitions', () => {
-            const services: MoodleService[] = extractServices(formatValidNullable);
+            const services: MoodleService[] = extractServices(formatValidNullable).services;
 
             expect(services).toEqual([
                 {
@@ -104,7 +105,7 @@ describe('Unit Test: service-extractor', () => {
                 ]
             };
 
-            const services = extractServices(customMethodAst);
+            const { services } = extractServices(customMethodAst);
 
             expect(services).toHaveLength(1);
             expect(services[0]).toEqual({
@@ -190,7 +191,7 @@ describe('Unit Test: service-extractor', () => {
                 ]
             };
 
-            const services = extractServices(methodnameVariationsAst);
+            const { services } = extractServices(methodnameVariationsAst);
 
             expect(services).toHaveLength(3);
             expect(services[0].methodname).toBe('execute');
@@ -201,22 +202,25 @@ describe('Unit Test: service-extractor', () => {
 
     describe('Corrupted / Invalid Cases & Resilience (Edge Cases)', () => {
 
-        it('should discard service entries that do not declare "classname"', () => {
-            const services = extractServices(corruptMissingClassname);
-            expect(services).toEqual([]);
+        it('should report service entries that do not declare "classname" instead of discarding them', () => {
+            expect(extractServices(corruptMissingClassname)).toEqual({
+                services: [],
+                unreadable: [{ name: 'invalid_service_missing_classname', reason: 'it declares no classname' }]
+            });
         });
 
-        it('should return an empty array if $functions is not an array', () => {
-            const services = extractServices(corruptNotArray);
-            expect(services).toEqual([]);
+        it('should return no declarations if $functions is not an array', () => {
+            expect(extractServices(corruptNotArray)).toEqual({ services: [], unreadable: [] });
         });
 
-        it('should discard entries whose inner definition is not an associative array structure', () => {
-            const services = extractServices(corruptEntryNotArray);
-            expect(services).toEqual([]);
+        it('should report entries whose definition is not an array literal instead of discarding them', () => {
+            expect(extractServices(corruptEntryNotArray)).toEqual({
+                services: [],
+                unreadable: [{ name: 'corrupted_entry_service', reason: 'its definition is not an array literal' }]
+            });
         });
 
-        it('should filter out invalid entries and preserve valid services when mixed in the same $functions array', () => {
+        it('should keep valid services next to the reported entries of the same $functions array', () => {
             const mixedAst = {
                 kind: 'program',
                 children: [
@@ -286,22 +290,64 @@ describe('Unit Test: service-extractor', () => {
                 ]
             };
 
-            const services = extractServices(mixedAst);
-
-            expect(services).toHaveLength(1);
-            expect(services[0]).toEqual({
-                name: 'valid_service',
-                classname: 'valid_external',
-                methodname: 'execute'
+            // The entry with a numeric key has no service name, so there is nothing to report it by.
+            expect(extractServices(mixedAst)).toEqual({
+                services: [{ name: 'valid_service', classname: 'valid_external', methodname: 'execute' }],
+                unreadable: [
+                    { name: 'invalid_entry_1', reason: 'it declares no classname' },
+                    { name: 'invalid_entry_2', reason: 'its definition is not an array literal' }
+                ]
             });
         });
 
         it('should handle empty, null, or undefined AST structures safely', () => {
-            expect(extractServices({})).toEqual([]);
-            expect(extractServices({ kind: 'program', children: [] })).toEqual([]);
-            expect(extractServices(null)).toEqual([]);
-            expect(extractServices(undefined)).toEqual([]);
-            expect(extractServices('not_an_object')).toEqual([]);
+            const none = { services: [], unreadable: [] };
+            expect(extractServices({})).toEqual(none);
+            expect(extractServices({ kind: 'program', children: [] })).toEqual(none);
+            expect(extractServices(null)).toEqual(none);
+            expect(extractServices(undefined)).toEqual(none);
+            expect(extractServices('not_an_object')).toEqual(none);
+        });
+    });
+
+    describe('Declarations that only PHP can evaluate', () => {
+        const parser = new AstParser();
+
+        it('should report computed classnames and methodnames, class constants and definitions held in variables', () => {
+            const ast = parser.parse(`<?php
+$definition = ['classname' => 'local_a_external', 'methodname' => 'm'];
+$functions = [
+    'local_a_concat' => ['classname' => 'local_a' . '_external', 'methodname' => 'm'],
+    'local_a_constant' => ['classname' => local_a_names::EXTERNAL, 'methodname' => 'm'],
+    'local_a_method' => ['classname' => 'local_a_external', 'methodname' => 'get_' . 'items'],
+    'local_a_literal' => ['classname' => 'local_a_external', 'methodname' => 'm'],
+];
+$functions['local_a_variable'] = $definition;`);
+
+            expect(extractServices(ast)).toEqual({
+                services: [{ name: 'local_a_literal', classname: 'local_a_external', methodname: 'm' }],
+                unreadable: [
+                    { name: 'local_a_concat', reason: 'its classname is not a string or ::class literal' },
+                    { name: 'local_a_constant', reason: 'its classname is not a string or ::class literal' },
+                    { name: 'local_a_method', reason: 'its methodname is not a string literal' },
+                    { name: 'local_a_variable', reason: 'its definition is not an array literal' }
+                ]
+            });
+        });
+
+        it('should resolve ::class classnames imported with use, as PHP does', () => {
+            const ast = parser.parse(`<?php
+use local_a\\external\\get_thing;
+use local_a\\external as ext;
+$functions = [
+    'local_a_get_thing' => ['classname' => get_thing::class],
+    'local_a_alias' => ['classname' => ext\\other::class],
+];`);
+
+            expect(extractServices(ast).services.map((service) => service.classname)).toEqual([
+                'local_a\\external\\get_thing',
+                'local_a\\external\\other'
+            ]);
         });
     });
 

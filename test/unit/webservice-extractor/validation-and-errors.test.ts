@@ -132,7 +132,7 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
             classname: 'broken_class',
             methodname: 'execute'
         };
-        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue([mockService]);
+        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue({ services: [mockService], unreadable: [] });
         (ClassResolver.resolveClass as jest.Mock).mockResolvedValue('mod/sample/classes/external/broken.php');
         mockBatchOutcome({}, {
             broken_service: { code: 'INTROSPECTION_FAILED', message: 'Fatal error: Class undefined in PHP sandbox' }
@@ -154,10 +154,10 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
             (PhpRuntime.validatePhpRuntime as jest.Mock).mockResolvedValue({ valid: true, binaryPath: 'php' });
             (Scanner.findFiles as jest.Mock).mockResolvedValue(['./test/fixtures/mock_moodle/mod/sample/db/services.php']);
             (AstManager.getAst as jest.Mock).mockResolvedValue({ type: 'Program' });
-            (ServiceExtractor.extractServices as jest.Mock).mockReturnValue([
+            (ServiceExtractor.extractServices as jest.Mock).mockReturnValue({ services: [
                 { name: 'healthy_service', classname: 'healthy_class', methodname: 'execute' },
                 { name: 'missing_service', classname: 'missing_class', methodname: 'execute' }
-            ]);
+            ], unreadable: [] });
             (ClassResolver.resolveClass as jest.Mock).mockImplementation(async (service: { name: string }) =>
                 service.name === 'missing_service' ? null : 'mod/sample/classes/external/healthy.php'
             );
@@ -204,7 +204,7 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
             name: 'restricted_service',
             classname: 'restricted_class'
         };
-        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue([mockService]);
+        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue({ services: [mockService], unreadable: [] });
         (ClassResolver.resolveClass as jest.Mock).mockResolvedValue('mod/sample/classes/external/restricted.php');
         mockBatchOutcome({}, {
             restricted_service: { code: 'PERMISSION_DENIED', message: 'Class file is not readable (permission denied): /some/file' }
@@ -223,7 +223,7 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
         (PhpRuntime.validatePhpRuntime as jest.Mock).mockResolvedValue({ valid: true, binaryPath: 'php' });
         (Scanner.findFiles as jest.Mock).mockResolvedValue(['./test/fixtures/mock_moodle/mod/sample/db/services.php']);
         (AstManager.getAst as jest.Mock).mockResolvedValue({ type: 'Program' });
-        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue([{ name: 'svc', classname: 'svc_class' }]);
+        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue({ services: [{ name: 'svc', classname: 'svc_class' }], unreadable: [] });
         (ClassResolver.resolveClass as jest.Mock).mockResolvedValue('mod/sample/classes/external/svc.php');
         mockBatchOutcome({}, {
             svc: { code: 'INTROSPECTION_FAILED', message: "svc::execute_returns() threw: Class 'x' was not found in the Moodle codebase" }
@@ -239,7 +239,7 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
         (PhpRuntime.validatePhpRuntime as jest.Mock).mockResolvedValue({ valid: true, binaryPath: 'php' });
         (Scanner.findFiles as jest.Mock).mockResolvedValue(['./test/fixtures/mock_moodle/mod/sample/db/services.php']);
         (AstManager.getAst as jest.Mock).mockResolvedValue({ type: 'Program' });
-        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue([{ name: 'locked', classname: 'locked_class' }]);
+        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue({ services: [{ name: 'locked', classname: 'locked_class' }], unreadable: [] });
         (ClassResolver.resolveClass as jest.Mock).mockRejectedValue(
             Object.assign(new Error('scandir failed'), { code: 'EACCES' })
         );
@@ -263,7 +263,7 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
             name: 'mod_sample_get_items',
             classname: 'mod_sample_class'
         };
-        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue([mockService]);
+        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue({ services: [mockService], unreadable: [] });
 
         const result = await extractWebservice({
             moodlePath,

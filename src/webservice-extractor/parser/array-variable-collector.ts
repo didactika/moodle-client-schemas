@@ -135,6 +135,18 @@ function applyMergeArgument(argument: Node, merged: Map<string, Entry>, state: T
 }
 
 /**
+ * Reads the name of a called function the way PHP matches it: without the leading backslash of
+ * `\array_merge()` and in lowercase, since function names are case-insensitive.
+ *
+ * @param {Call} call - Call node.
+ * @returns {string} Normalized function name, or '' for dynamic calls.
+ */
+function calledFunctionName(call: Call): string {
+    const name = (call.what as Name)?.name;
+    return typeof name === 'string' ? name.replace(/^\\/, '').toLowerCase() : '';
+}
+
+/**
  * Checks whether a node is a call to array_merge() or array_replace().
  *
  * @param {Node} node - Node to inspect.
@@ -144,7 +156,7 @@ function isMergeCall(node: Node): boolean {
     if (node.kind !== 'call') {
         return false;
     }
-    return MERGE_FUNCTIONS.has(((node as Call).what as Name)?.name);
+    return MERGE_FUNCTIONS.has(calledFunctionName(node as Call));
 }
 
 /**

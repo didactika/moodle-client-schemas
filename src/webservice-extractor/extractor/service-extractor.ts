@@ -1,7 +1,8 @@
 import { Entry, Array as PhpArray, Node } from 'php-parser';
 import { collectArrayVariableEntries } from '../parser/array-variable-collector';
-import { MoodleService } from '../interfaces/service-extractor.interfaces';
+import { MoodleService, ServiceDeclarations } from '../interfaces/service-extractor.interfaces';
 import {
+    collectClassImports,
     extractArrayEntriesMap,
     extractEntryKey,
     extractFieldValue,
@@ -77,6 +78,11 @@ function assignType(service: MoodleService, fields: Map<string, Node>): void {
     }
 }
 
+const NOT_AN_ARRAY = 'its definition is not an array literal';
+const NO_CLASSNAME = 'it declares no classname';
+const CLASSNAME_NOT_LITERAL = 'its classname is not a string or ::class literal';
+const METHODNAME_NOT_LITERAL = 'its methodname is not a string literal';
+
 /**
  * Checks if the value of an Entry node is a valid array.
  *
@@ -91,22 +97,19 @@ function isValidEntryValue(entry: Entry): boolean {
 }
 
 /**
- * Checks if the Entry name and value are valid for a service definition.
+ * Checks whether a field is absent or explicitly null (`'methodname' => null`).
  *
- * @param {string | null} name - Extracted entry key name.
- * @param {Entry} entry - Associative Entry to check.
- * @returns {boolean} True if the entry has a valid name and array value.
+ * @param {Node | undefined} node - Field value node.
+ * @returns {boolean} True when the field gives no value.
  */
-function isValidServiceEntry(name: string | null, entry: Entry): boolean {
-    if (!name) {
-        return false;
-    }
-    return isValidEntryValue(entry);
+function isAbsentField(node: Node | undefined): boolean {
+    return !node || node.kind === 'nullkeyword';
 }
 
 /**
  * Resolves the method name from the fields map or defaults to 'execute'.
- * Returns 'execute' when methodname is absent, null, empty string, or whitespace-only.
+ * Returns 'execute' when methodname is absent, null, empty string, or whitespace-only, and null when
+ * it is an expression only PHP can evaluate.
  *
  * @example
  * ```ts
@@ -115,22 +118,88 @@ function isValidServiceEntry(name: string | null, entry: Entry): boolean {
  *
  * // 2. When 'methodname' => null, 'methodname' => '', or omitted:
  * getMethodName(fields); // returns 'execute'
+ *
+ * // 3. When 'methodname' => 'get_' . 'users':
+ * getMethodName(fields); // returns null
  * ```
  *
  * @param {Map<string, Node>} fields - Associative properties map.
- * @returns {string} The resolved method name, defaulting to 'execute'.
+ * @returns {string | null} The resolved method name, defaulting to 'execute', or null if unreadable.
  */
-function getMethodName(fields: Map<string, Node>): string {
-    const rawName = extractStringLiteral(fields.get('methodname'));
-    const trimmed = rawName?.trim();
-    if (trimmed) {
-        return trimmed;
+function getMethodName(fields: Map<string, Node>): string | null {
+    const node = fields.get('methodname');
+    return isAbsentField(node) ? 'execute' : readMethodName(node as Node);
+}
+
+/**
+ * Reads a declared methodname; an empty or whitespace-only string means 'execute'.
+ *
+ * @param {Node} node - Methodname value node.
+ * @returns {string | null} Method name, or null if it is not a string literal.
+ */
+function readMethodName(node: Node): string | null {
+    const rawName = extractStringLiteral(node);
+    return rawName === null ? null : rawName.trim() || 'execute';
+}
+
+/**
+ * Explains why the classname of a service could not be read.
+ *
+ * @param {Map<string, Node>} fields - Associative properties map.
+ * @returns {string} Reason reported for the service.
+ */
+function classnameProblem(fields: Map<string, Node>): string {
+    return fields.has('classname') ? CLASSNAME_NOT_LITERAL : NO_CLASSNAME;
+}
+
+/**
+ * Builds a service from its readable fields.
+ *
+ * @param {string} name - Service name.
+ * @param {string} classname - Resolved class name.
+ * @param {string} methodname - Resolved method name.
+ * @param {Map<string, Node>} fields - Associative properties map.
+ * @returns {MoodleService} Parsed service.
+ */
+function buildService(name: string, classname: string, methodname: string, fields: Map<string, Node>): MoodleService {
+    const service: MoodleService = { name, classname, methodname };
+    assignClasspath(service, fields);
+    assignDescription(service, fields);
+    assignType(service, fields);
+    return service;
+}
+
+/**
+ * Reads the fields of one service definition into a service, or reports it as unreadable.
+ *
+ * @param {string} name - Service name.
+ * @param {Map<string, Node>} fields - Associative properties map.
+ * @param {Map<string, string>} imports - Class imports of the file.
+ * @param {ServiceDeclarations} declarations - Declarations being collected.
+ */
+function collectServiceFields(
+    name: string,
+    fields: Map<string, Node>,
+    imports: Map<string, string>,
+    declarations: ServiceDeclarations
+): void {
+    const classname = extractStringLiteral(fields.get('classname'), imports);
+    if (!classname) {
+        declarations.unreadable.push({ name, reason: classnameProblem(fields) });
+        return;
     }
-    return 'execute';
+    const methodname = getMethodName(fields);
+    if (methodname === null) {
+        declarations.unreadable.push({ name, reason: METHODNAME_NOT_LITERAL });
+        return;
+    }
+    declarations.services.push(buildService(name, classname, methodname, fields));
 }
 
 /**
  * Parses a single associative array Entry node representing a Moodle Web Service definition.
+ * An entry PHP would register but that cannot be read without running PHP (a computed classname, a
+ * definition held in a variable...) is reported in `unreadable` instead of being dropped.
  *
  * @example
  * Given an associative array entry in PHP:
@@ -143,7 +212,7 @@ function getMethodName(fields: Map<string, Node>): string {
  *     'type'        => 'read'
  * )
  * ```
- * Returns:
+ * Adds to `declarations.services`:
  * ```ts
  * {
  *     name: 'mod_forum_get_forums',
@@ -155,29 +224,22 @@ function getMethodName(fields: Map<string, Node>): string {
  * }
  * ```
  *
+ * @param {string} name - Service name (the entry key).
  * @param {Entry} entry - Associative Entry representing a service in $functions.
- * @returns {MoodleService | null} Parsed MoodleService object or null if invalid/incomplete.
+ * @param {Map<string, string>} imports - Class imports of the file.
+ * @param {ServiceDeclarations} declarations - Declarations being collected.
  */
-function parseServiceEntry(entry: Entry): MoodleService | null {
-    const name = extractEntryKey(entry);
-    if (!isValidServiceEntry(name, entry)) {
-        return null;
+function parseServiceEntry(
+    name: string,
+    entry: Entry,
+    imports: Map<string, string>,
+    declarations: ServiceDeclarations
+): void {
+    if (!isValidEntryValue(entry)) {
+        declarations.unreadable.push({ name, reason: NOT_AN_ARRAY });
+        return;
     }
-
-    const fields = extractArrayEntriesMap(entry.value as PhpArray);
-    const classname = extractStringLiteral(fields.get('classname'));
-    if (!classname) {
-        return null;
-    }
-
-    const methodname = getMethodName(fields);
-    const service: MoodleService = { name: name as string, classname, methodname };
-
-    assignClasspath(service, fields);
-    assignDescription(service, fields);
-    assignType(service, fields);
-
-    return service;
+    collectServiceFields(name, extractArrayEntriesMap(entry.value as PhpArray), imports, declarations);
 }
 
 /**
@@ -194,33 +256,33 @@ function isEntryNode(item: unknown): boolean {
 }
 
 /**
- * Processes an AST item and adds it to the services list if valid.
+ * Processes an AST item into the declarations. Entries without a string key have no service name,
+ * so there is nothing to report them by.
  *
  * @param {unknown} item - AST node to process.
- * @param {MoodleService[]} services - Array to push valid services to.
+ * @param {Map<string, string>} imports - Class imports of the file.
+ * @param {ServiceDeclarations} declarations - Declarations being collected.
  */
-function processAndPushService(item: unknown, services: MoodleService[]): void {
-    if (!isEntryNode(item)) {
-        return;
-    }
-    const parsed = parseServiceEntry(item as Entry);
-    if (parsed) {
-        services.push(parsed);
+function processAndPushService(item: unknown, imports: Map<string, string>, declarations: ServiceDeclarations): void {
+    const name = isEntryNode(item) ? extractEntryKey(item as Entry) : null;
+    if (name) {
+        parseServiceEntry(name, item as Entry, imports, declarations);
     }
 }
 
 /**
- * Iterates through AST array items and collects all valid MoodleService objects.
+ * Iterates through AST array items and collects the services and the unreadable declarations.
  *
  * @param {unknown[]} items - List of AST nodes from the $functions array.
- * @returns {MoodleService[]} List of successfully extracted Moodle Web Services.
+ * @param {Map<string, string>} imports - Class imports of the file.
+ * @returns {ServiceDeclarations} Services and unreadable declarations.
  */
-function collectServices(items: unknown[]): MoodleService[] {
-    const services: MoodleService[] = [];
+function collectServices(items: unknown[], imports: Map<string, string>): ServiceDeclarations {
+    const declarations: ServiceDeclarations = { services: [], unreadable: [] };
     for (const item of items) {
-        processAndPushService(item, services);
+        processAndPushService(item, imports, declarations);
     }
-    return services;
+    return declarations;
 }
 
 /**
@@ -264,7 +326,7 @@ function isObjectAST(ast: unknown): boolean {
  * ```
  * In TypeScript:
  * ```ts
- * const services: MoodleService[] = extractServices(servicesAst);
+ * const { services, unreadable } = extractServices(servicesAst);
  *
  * // Result:
  * // [
@@ -284,15 +346,16 @@ function isObjectAST(ast: unknown): boolean {
  * //     type: 'write'
  * //   }
  * // ]
+ * // unreadable: [] — e.g. [{ name: 'local_x_get', reason: 'its classname is not a string or ::class literal' }]
  * ```
  *
  * @param {unknown} ast - Abstract Syntax Tree of a services.php file.
- * @returns {MoodleService[]} Array of extracted service definitions.
+ * @returns {ServiceDeclarations} Extracted service definitions and the declarations that could not be read.
  */
-export function extractServices(ast: unknown): MoodleService[] {
+export function extractServices(ast: unknown): ServiceDeclarations {
     if (!isObjectAST(ast)) {
-        return [];
+        return { services: [], unreadable: [] };
     }
 
-    return collectServices(collectArrayVariableEntries(ast as Node, 'functions'));
+    return collectServices(collectArrayVariableEntries(ast as Node, 'functions'), collectClassImports(ast as Node));
 }

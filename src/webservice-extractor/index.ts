@@ -31,7 +31,7 @@ import { extractBatchSignatures } from './adapter/batch-signature-extractor';
 import { resolveErrorCode } from './utils/error-code-utils';
 import { prepareExtractionRuntime, disposeExtractionRuntime } from './adapter/extraction-runtime';
 import { ExtractionRuntime } from './interfaces/runtime.interfaces';
-import { ServiceCollection } from './interfaces/service-extractor.interfaces';
+import { ServiceCollection, UnreadableService } from './interfaces/service-extractor.interfaces';
 import { ConsoleProgressRenderer, calculateEta } from './utils/console-progress';
 
 export { ExtractWebserviceOptions, ProgressOption, WebServiceProgress };
@@ -467,6 +467,22 @@ function createServiceFileError(filePath: string, err: unknown): WebServiceExtra
 }
 
 /**
+ * Builds the error reported for a declared service whose declaration cannot be read statically.
+ *
+ * @param {string} filePath - Path to services.php file.
+ * @param {UnreadableService} unreadable - Unreadable declaration.
+ * @returns {WebServiceExtractionError} Structured error.
+ */
+function createUnreadableServiceError(filePath: string, unreadable: UnreadableService): WebServiceExtractionError {
+    return {
+        serviceName: unreadable.name,
+        classFile: filePath,
+        code: 'INTROSPECTION_FAILED',
+        message: `Could not read the declaration of '${unreadable.name}' in '${filePath}': ${unreadable.reason}.`
+    };
+}
+
+/**
  * Collects all declared services from a single db/services.php file into the collection.
  * A file with a syntax error contributes no services, only an error: PHP cannot load it,
  * so Moodle does not register any of them.
@@ -484,7 +500,9 @@ async function collectServicesFromFile(
     try {
         const servicesAst = await getAst(filePath, moodlePath);
         assertNoSyntaxErrors(servicesAst);
-        collection.services.push(...extractServices(servicesAst));
+        const { services, unreadable } = extractServices(servicesAst);
+        collection.services.push(...services);
+        collection.unreadable.push(...unreadable.map((entry) => createUnreadableServiceError(filePath, entry)));
     } catch (err) {
         collection.errors.push(createServiceFileError(filePath, err));
     }
@@ -498,7 +516,7 @@ async function collectServicesFromFile(
  * @returns {Promise<ServiceCollection>} All services and per-file errors.
  */
 async function collectAllServices(serviceFiles: string[], moodlePath: string): Promise<ServiceCollection> {
-    const collection: ServiceCollection = { services: [], errors: [] };
+    const collection: ServiceCollection = { services: [], errors: [], unreadable: [] };
     for (const file of serviceFiles) {
         await collectServicesFromFile(file, moodlePath, collection);
     }
@@ -644,32 +662,32 @@ async function checkPreconditions(moodlePath: string): Promise<WebServiceExtract
 }
 
 /**
- * Checks if a single filter matched at least one service.
+ * Checks if a single filter matched at least one declared service.
  *
  * @param {string} filter - Filter pattern or name.
- * @param {MoodleService[]} allServices - Available services.
+ * @param {string[]} declaredNames - Names of every declared service, readable or not.
  * @returns {boolean} True if matched.
  */
-function isFilterMatched(filter: string, allServices: MoodleService[]): boolean {
+function isFilterMatched(filter: string, declaredNames: string[]): boolean {
     if (filter === '*') {
         return true;
     }
-    return allServices.some(service => isMatch(service.name, filter));
+    return declaredNames.some(name => isMatch(name, filter));
 }
 
 /**
  * Validates a single filter and collects a SERVICE_NOT_FOUND error if unmatched.
  *
  * @param {string} filter - Filter pattern.
- * @param {MoodleService[]} allServices - All services.
+ * @param {string[]} declaredNames - Names of every declared service, readable or not.
  * @param {WebServiceExtractionError[]} errors - Target error list.
  */
 function collectFilterError(
     filter: string,
-    allServices: MoodleService[],
+    declaredNames: string[],
     errors: WebServiceExtractionError[]
 ): void {
-    if (!isFilterMatched(filter, allServices)) {
+    if (!isFilterMatched(filter, declaredNames)) {
         errors.push({
             serviceName: filter,
             code: 'SERVICE_NOT_FOUND',
@@ -679,20 +697,25 @@ function collectFilterError(
 }
 
 /**
- * Discovers any requested service filters that did not match any declared services.
+ * Discovers any requested service filters that did not match any declared services. A service whose
+ * declaration could not be read is still declared, so it gets its own error instead.
  *
  * @param {string[]} [filters] - User supplied filters.
- * @param {MoodleService[]} allServices - All declared services.
+ * @param {ServiceCollection} collection - All declared services.
  * @returns {WebServiceExtractionError[]} List of missing service errors.
  */
 function findUnmatchedFilterErrors(
     filters: string[] | undefined,
-    allServices: MoodleService[]
+    collection: ServiceCollection
 ): WebServiceExtractionError[] {
     const list = filters ?? [];
+    const declaredNames = [
+        ...collection.services.map(service => service.name),
+        ...collection.unreadable.map(error => error.serviceName as string)
+    ];
     const errors: WebServiceExtractionError[] = [];
     for (const filter of list) {
-        collectFilterError(filter, allServices, errors);
+        collectFilterError(filter, declaredNames, errors);
     }
     return errors;
 }
@@ -937,12 +960,13 @@ async function extractDiscoveredServices(
     options: ExtractWebserviceOptions
 ): Promise<ExtractWebserviceResult> {
     const collection = await collectAllServices(serviceFiles, moodlePath);
-    const filterErrors = findUnmatchedFilterErrors(options.services, collection.services);
+    const filterErrors = findUnmatchedFilterErrors(options.services, collection);
     const filtered = collection.services.filter(s => matchesAnyFilter(s.name, options.services));
+    const unreadable = collection.unreadable.filter(e => matchesAnyFilter(e.serviceName as string, options.services));
 
     const entries = await resolveAllEntries(filtered, moodlePath);
     const batchItems: BatchServiceItem[] = [];
-    const serviceErrors: WebServiceExtractionError[] = [...collection.errors];
+    const serviceErrors: WebServiceExtractionError[] = [...collection.errors, ...unreadable];
     const serviceMap = new Map<string, MoodleService>();
 
     populateBatchQueue(entries, batchItems, serviceErrors, serviceMap);

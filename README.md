@@ -590,7 +590,7 @@ More scripts in [examples/](examples/).
 
 1. **Scanner:** Recursively discovers all `**/db/services.php` entry points, skipping `node_modules`, `vendor`, `.git`, `tests`, `fixtures`, `localcache`, `pix`, `lang` and `install`. Symlinked plugin directories are followed, each real directory once.
 2. **In-Memory AST Parser:** Parses PHP files into AST representations using `php-parser` and caches nodes in RAM during the extraction lifecycle.
-3. **Service Extractor:** Replays the `$functions` assignments of each file (literal arrays, `$functions['x'] = [...]`, `+=`, `array_merge()`, `unset()`, every branch of `if` blocks), normalizing modern Moodle 4.x/5.x rules (such as optional `methodname` defaulting to `'execute'`).
+3. **Service Extractor:** Replays the `$functions` assignments of each file (literal arrays, `$functions['x'] = [...]`, `+=`, `array_merge()`, `unset()`, every branch of `if` blocks), resolving `X::class` through the file's `use` statements and normalizing modern Moodle 4.x/5.x rules (such as optional `methodname` defaulting to `'execute'`). A declaration only PHP can evaluate, such as a concatenated `classname`, is reported as an error for that service instead of being dropped.
 4. **Class Resolver:** Multi-tier path discovery:
    - **Explicit Classpath:** Directly resolves explicit `classpath` attributes relative to repository root.
    - **Modern PSR-4:** Resolves component namespaces using `lib/components.json` or `core_component` class mapping.

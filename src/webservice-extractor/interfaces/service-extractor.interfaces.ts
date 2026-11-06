@@ -11,9 +11,29 @@ export interface MoodleService {
 }
 
 /**
- * Services declared across all discovered db/services.php files, plus per-file read errors.
+ * A $functions entry whose declaration cannot be read without running PHP.
+ */
+export interface UnreadableService {
+    /** Service name: the key of the $functions entry */
+    name: string;
+    /** What could not be read, e.g. 'its classname is not a string or ::class literal' */
+    reason: string;
+}
+
+/**
+ * Services declared in one db/services.php file.
+ */
+export interface ServiceDeclarations {
+    services: MoodleService[];
+    unreadable: UnreadableService[];
+}
+
+/**
+ * Services declared across all discovered db/services.php files, plus per-file read errors and one
+ * error per declared service that could not be read.
  */
 export interface ServiceCollection {
     services: MoodleService[];
     errors: WebServiceExtractionError[];
+    unreadable: WebServiceExtractionError[];
 }

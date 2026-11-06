@@ -136,7 +136,7 @@ src/
     ├── cache/
     │   └── ast-manager.ts        In-memory execution cache with clearAstCache()
     ├── extractor/
-    │   └── service-extractor.ts  Builds MoodleService entries from $functions
+    │   └── service-extractor.ts  Builds MoodleService entries from $functions and lists the ones it cannot read
     ├── interfaces/
     │   ├── ast/                  AST parser and tracked-array interfaces
     │   ├── batch.interfaces.ts
@@ -194,7 +194,7 @@ npm run typecheck          # Type check entire codebase with tsc --noEmit
 npm run format             # Format source files with Prettier
 npm run test:unit          # Run unit test suites
 npm run test:coverage      # Run test suites with coverage report
-npm test                   # Run full verification (45 unit & integration test suites, 317 tests)
+npm test                   # Run full verification (45 unit & integration test suites, 323 tests)
 ```
 
 ## Gotchas & Rules

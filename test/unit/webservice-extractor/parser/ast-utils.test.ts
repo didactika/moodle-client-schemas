@@ -6,7 +6,8 @@ import {
     extractStringLiteral,
     extractEntryKey,
     extractArrayEntriesMap,
-    extractFieldValue
+    extractFieldValue,
+    collectClassImports
 } from '../../../../src/webservice-extractor/parser/ast-utils';
 import { Entry, Array as PhpArray, Node } from 'php-parser';
 
@@ -163,6 +164,37 @@ describe('Unit Test: ast-utils (Generic AST Helpers)', () => {
             expect(extractStringLiteral(lookupWithoutName as unknown as Node)).toBeNull();
             expect(extractStringLiteral(lookupWithNonStringName as unknown as Node)).toBeNull();
             expect(extractStringLiteral(lookupWithNullWhat as unknown as Node)).toBeNull();
+        });
+
+        it('should not read a class constant (X::NAME) as the class name', () => {
+            const constantLookup = {
+                kind: 'staticlookup',
+                what: { kind: 'name', name: 'local_a_names', resolution: 'uqn' },
+                offset: { kind: 'identifier', name: 'EXTERNAL' }
+            };
+
+            expect(extractStringLiteral(constantLookup as unknown as Node)).toBeNull();
+            expect(extractFieldValue(constantLookup as unknown as Node)).toBeNull();
+        });
+
+        it('should resolve ::class names against the use imports of the file, as PHP does', () => {
+            const ast = new AstParser().parse(`<?php
+use local_a\\external\\get_thing;
+use local_a\\external as ext;
+use local_b\\external\\{first, second as renamed};
+use function local_a\\helper;
+$x = [get_thing::class, ext\\other::class, renamed::CLASS, \\get_thing::class, helper::class, 'get_thing'];`) as Node;
+            const imports = collectClassImports(ast);
+            const items = (findVariableAssignment(ast, 'x') as PhpArray).items as Entry[];
+
+            expect(items.map((item) => extractStringLiteral(item.value, imports))).toEqual([
+                'local_a\\external\\get_thing',
+                'local_a\\external\\other',
+                'local_b\\external\\second',
+                '\\get_thing',
+                'helper',
+                'get_thing'
+            ]);
         });
 
         it('should return null for non-string nodes or null/undefined', () => {

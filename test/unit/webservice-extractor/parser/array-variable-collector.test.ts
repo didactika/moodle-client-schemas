@@ -27,16 +27,23 @@ describe('Unit Test: array-variable-collector', () => {
         const source = "<?php $functions = ['a' => ['classname' => 'first']];\n$functions += ['a' => ['classname' => 'second'], 'b' => []];";
         const entries = collectArrayVariableEntries(engine.parseCode(source, ''), 'functions');
         expect(entries.map(extractEntryKey)).toEqual(['a', 'b']);
-        expect(extractServices(engine.parseCode(source, ''))[0].classname).toBe('first');
+        expect(extractServices(engine.parseCode(source, '')).services[0].classname).toBe('first');
     });
 
     it('applies array_merge and array_replace with later keys overriding', () => {
         const source = "<?php $functions = ['a' => ['classname' => 'first']];\n" +
             "$functions = array_merge($functions, ['a' => ['classname' => 'second'], 'b' => []]);\n" +
             "$functions = array_replace(['z' => []], $functions);";
-        const services = extractServices(engine.parseCode(source, ''));
+        const { services } = extractServices(engine.parseCode(source, ''));
         expect(keysOf(source)).toEqual(['z', 'a', 'b']);
         expect(services.find((s) => s.name === 'a')?.classname).toBe('second');
+    });
+
+    it('recognises \\array_merge() and function names written in any case, as PHP does', () => {
+        const source = "<?php $functions = ['a' => []];\n" +
+            "$functions = \\array_merge($functions, ['b' => []]);\n" +
+            "$functions = Array_Replace($functions, ['c' => []]);";
+        expect(keysOf(source)).toEqual(['a', 'b', 'c']);
     });
 
     it('overwrites an element in place, keeping its insertion position', () => {
@@ -69,7 +76,7 @@ describe('Unit Test: array-variable-collector', () => {
     it('extracts complete services from element assignments', () => {
         const source = "<?php\ndefined('MOODLE_INTERNAL') || die();\n$functions = [];\n" +
             "$functions['local_x_get'] = ['classname' => 'local_x\\\\external\\\\get', 'description' => 'Get', 'type' => 'read'];";
-        expect(extractServices(engine.parseCode(source, ''))).toEqual([
+        expect(extractServices(engine.parseCode(source, '')).services).toEqual([
             { name: 'local_x_get', classname: 'local_x\\external\\get', methodname: 'execute', description: 'Get', type: 'read' }
         ]);
     });

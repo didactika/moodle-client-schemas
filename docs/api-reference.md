@@ -199,8 +199,12 @@ when stdout is not a TTY.
    `fixtures`, `localcache`, `pix`, `lang` and `install` are skipped. Symlinked plugin
    directories are followed, and each real directory is visited once.
 2. **Read `$functions`** statically. Literal arrays, `$functions['x'] = [...]`, `+=`,
-   `array_merge()` / `array_replace()`, `unset()` and declarations inside `if` blocks
-   are all understood (every branch of an `if` is included).
+   `array_merge()` / `array_replace()` (also written `\array_merge()`), `unset()` and
+   declarations inside `if` blocks are all understood (every branch of an `if` is
+   included). `classname` can be a string or `X::class`, and `X::class` is resolved through
+   the `use` statements of the file. A service whose declaration only PHP can evaluate,
+   such as a concatenated `classname` or a definition held in a variable, is reported as
+   an `INTROSPECTION_FAILED` error with its `serviceName`, not dropped.
 3. **Resolve the class file**, through `classpath`, PSR-4 autoloading of `classes/`,
    subplugins (`db/subplugins.json` / `.php`) and core subsystems. In Moodle 4.0+, a
    missing `methodname` defaults to `execute`.

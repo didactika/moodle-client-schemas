@@ -83,6 +83,40 @@ $functions = [
         }
     });
 
+    it('reports services whose declaration only PHP can evaluate instead of silently dropping them', async () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'unreadable_declarations_'));
+        try {
+            fs.cpSync(FIXTURE_MOODLE, root, { recursive: true });
+            fs.mkdirSync(path.join(root, 'mod/computed/db'), { recursive: true });
+            fs.writeFileSync(path.join(root, 'mod/computed/db/services.php'), `<?php
+$definition = ['classname' => 'mod_computed_external', 'methodname' => 'two', 'type' => 'read'];
+$functions = [
+    'mod_computed_one' => ['classname' => 'mod_computed' . '_external', 'methodname' => 'one', 'type' => 'read'],
+];
+$functions['mod_computed_two'] = $definition;
+`);
+
+            const all = await extractWebservice({ moodlePath: root });
+            const filtered = await extractWebservice({ moodlePath: root, services: ['mod_computed_one'] });
+            const others = await extractWebservice({ moodlePath: root, services: ['mod_sample_*'] });
+
+            expect(all.schemas.map((s) => s.name)).toEqual(['mod_sample_get_items']);
+            expect(all.errors.map((e) => [e.serviceName, e.code])).toEqual([
+                ['mod_computed_one', 'INTROSPECTION_FAILED'],
+                ['mod_computed_two', 'INTROSPECTION_FAILED']
+            ]);
+            expect(all.errors[0].classFile?.replace(/\\/g, '/')).toMatch(/mod\/computed\/db\/services\.php$/);
+            expect(all.errors[0].message).toContain("Could not read the declaration of 'mod_computed_one'");
+            expect(all.errors[0].message).toContain('its classname is not a string or ::class literal');
+            expect(all.errors[1].message).toContain('its definition is not an array literal');
+            // The service is declared, so a filter naming it is not SERVICE_NOT_FOUND.
+            expect(filtered.errors.map((e) => [e.serviceName, e.code])).toEqual([['mod_computed_one', 'INTROSPECTION_FAILED']]);
+            expect(others.errors).toEqual([]);
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     it('returns a structured error instead of rejecting when a services.php file cannot be read', async () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'unreadable_services_'));
         try {

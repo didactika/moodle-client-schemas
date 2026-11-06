@@ -63,7 +63,7 @@ describe('Unit Test: class-resolver', () => {
     describe('Subplugin Features from Fixtures', () => {
 
         it('should extract and resolve Format 1 (Atomic Modern PSR-4 Subplugins for TinyMCE)', async () => {
-            const services = extractServices(format1PSR4);
+            const { services } = extractServices(format1PSR4);
             expect(services.length).toBe(3);
 
             const path0 = await resolveClass(services[0], './src/tmp/moodle/v/5.0');
@@ -77,7 +77,7 @@ describe('Unit Test: class-resolver', () => {
         });
 
         it('should extract and resolve Format 2 (Deep Nested PSR-4 Subplugins for Rubric Grading Panel)', async () => {
-            const services = extractServices(format2PSR4Deep);
+            const { services } = extractServices(format2PSR4Deep);
             expect(services.length).toBe(2);
 
             const resolved = await resolveClass(services[0], './src/tmp/moodle/v/5.0');
@@ -85,7 +85,7 @@ describe('Unit Test: class-resolver', () => {
         });
 
         it('should extract and resolve Format 3 (Safe Transition with Empty Classpath for PayPal Gateway)', async () => {
-            const services = extractServices(format3ClasspathTrim);
+            const { services } = extractServices(format3ClasspathTrim);
             expect(services.length).toBe(2);
 
             const resolved = await resolveClass(services[0], './src/tmp/moodle/v/5.0');
@@ -97,7 +97,7 @@ describe('Unit Test: class-resolver', () => {
                 return filePath.includes('message/output/airnotifier/externallib.php');
             });
 
-            const services = extractServices(format4Legacy);
+            const { services } = extractServices(format4Legacy);
             expect(services.length).toBe(4);
 
             const resolved = await resolveClass(services[0], './src/tmp/moodle/v/5.0');

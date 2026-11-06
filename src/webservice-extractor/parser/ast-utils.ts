@@ -7,8 +7,14 @@ import {
     String as PhpString,
     StaticLookup,
     Variable,
+    Name,
+    UseGroup,
+    UseItem,
     Node
 } from 'php-parser';
+
+/** Name resolutions PHP applies `use` imports to: unqualified (`Foo`) and qualified (`Foo\Bar`). */
+const IMPORTABLE_RESOLUTIONS = new Set(['uqn', 'qn']);
 
 /**
  * Helper to check if an unknown value is a non-null object.
@@ -228,13 +234,58 @@ function extractLookupName(what: Node | string | null | undefined): string | nul
 }
 
 /**
+ * Checks whether a StaticLookup reads the `class` constant: `X::class`, in any case like PHP,
+ * and not a constant such as `X::NAME`.
+ *
+ * @param {StaticLookup} lookup - StaticLookup node.
+ * @returns {boolean} True for `X::class`.
+ */
+function isClassConstantLookup(lookup: StaticLookup): boolean {
+    return extractNameProperty(lookup.offset)?.toLowerCase() === 'class';
+}
+
+/**
+ * Applies the `use` imports of a file to a class name, as PHP does for `X::class`: an unqualified
+ * (`get_thing`) or qualified (`ext\other`) name whose first segment is imported starts with the
+ * imported name instead. Fully qualified names are left as written.
+ *
+ * @param {string} name - Class name as written.
+ * @param {string | undefined} resolution - php-parser name resolution ('uqn', 'qn', 'fqn' or 'rn').
+ * @param {Map<string, string>} imports - Imports from {@link collectClassImports}.
+ * @returns {string} Resolved class name.
+ */
+function applyClassImports(name: string, resolution: string | undefined, imports: Map<string, string>): string {
+    if (!IMPORTABLE_RESOLUTIONS.has(resolution as string)) {
+        return name;
+    }
+    const [first, ...rest] = name.split('\\');
+    const imported = imports.get(first.toLowerCase());
+    return imported === undefined ? name : [imported, ...rest].join('\\');
+}
+
+/**
+ * Resolves the class named by the target of an `X::class` lookup.
+ *
+ * @param {Node} what - Lookup target.
+ * @param {Map<string, string>} imports - Imports from {@link collectClassImports}.
+ * @returns {string | null} Class name, or null if unresolvable.
+ */
+function resolveLookupClass(what: Node, imports: Map<string, string>): string | null {
+    const name = extractLookupName(what);
+    if (name === null) {
+        return null;
+    }
+    return applyClassImports(name, (what as Name).resolution, imports);
+}
+
+/**
  * Helper to handle specific StaticLookup processing.
  */
-function handleStaticLookup(node: Node): string | null {
-    if (node.kind === 'staticlookup') {
-        return extractLookupName((node as StaticLookup).what);
+function handleStaticLookup(node: Node, imports: Map<string, string>): string | null {
+    if (node.kind !== 'staticlookup' || !isClassConstantLookup(node as StaticLookup)) {
+        return null;
     }
-    return null;
+    return resolveLookupClass((node as StaticLookup).what, imports);
 }
 
 /**
@@ -257,17 +308,118 @@ function handleStaticLookup(node: Node): string | null {
  * extractStringLiteral(node) // returns '\mod_forum\external\get_forums'
  * ```
  *
+ * Example 3 - Class imported with `use local_forum\external\get_forums;`:
+ * ```php
+ * 'classname' => get_forums::class
+ * ```
+ * ```ts
+ * extractStringLiteral(node, collectClassImports(ast)) // returns 'local_forum\external\get_forums'
+ * ```
+ *
  * @param {Node | null | undefined} node - Node to extract string from.
+ * @param {Map<string, string>} [imports] - Imports from {@link collectClassImports} to resolve `X::class`.
  * @returns {string | null} String value or null if node is not a recognized string representation.
  */
-export function extractStringLiteral(node: Node | null | undefined): string | null {
-    if (!node) {
-        return null;
+export function extractStringLiteral(
+    node: Node | null | undefined,
+    imports: Map<string, string> = new Map()
+): string | null {
+    return node ? readStringOrClass(node, imports) : null;
+}
+
+/**
+ * Reads a String node, or the class named by an `X::class` lookup.
+ *
+ * @param {Node} node - Node to read.
+ * @param {Map<string, string>} imports - Imports from {@link collectClassImports}.
+ * @returns {string | null} String value, or null for any other node.
+ */
+function readStringOrClass(node: Node, imports: Map<string, string>): string | null {
+    return node.kind === 'string' ? (node as PhpString).value : handleStaticLookup(node, imports);
+}
+
+/**
+ * Checks whether a `use` statement or item imports classes; `use function` and `use const` do not.
+ *
+ * @param {string | null} type - php-parser use type: null for classes, 'function' or 'const'.
+ * @returns {boolean} True for class imports.
+ */
+function isClassUse(type: string | null): boolean {
+    return !type;
+}
+
+/**
+ * Builds the fully qualified name of one item of a `use` statement, including the prefix of a
+ * group `use a\b\{c, d}`.
+ *
+ * @param {string | null} prefix - Group prefix, or null.
+ * @param {UseItem} item - Use item.
+ * @returns {string} Imported name without a leading backslash.
+ */
+function importedName(prefix: string | null, item: UseItem): string {
+    const name = prefix ? `${prefix}\\${item.name}` : item.name;
+    return name.replace(/^\\/, '');
+}
+
+/**
+ * Reads the alias a `use` item is known by: its `as` name, or the last segment of the imported name.
+ *
+ * @param {UseItem} item - Use item.
+ * @param {string} name - Imported name.
+ * @returns {string} Alias.
+ */
+function importAlias(item: UseItem, name: string): string {
+    return item.alias?.name ?? name.slice(name.lastIndexOf('\\') + 1);
+}
+
+/**
+ * Adds one item of a `use` statement to the imports.
+ *
+ * @param {string | null} prefix - Group prefix, or null.
+ * @param {UseItem} item - Use item.
+ * @param {Map<string, string>} imports - Imports being collected.
+ */
+function addUseItem(prefix: string | null, item: UseItem, imports: Map<string, string>): void {
+    if (isClassUse(item.type)) {
+        const name = importedName(prefix, item);
+        imports.set(importAlias(item, name).toLowerCase(), name);
     }
-    if (node.kind === 'string') {
-        return (node as PhpString).value;
+}
+
+/**
+ * Adds the class imports of a top-level statement, if it is a `use` statement.
+ *
+ * @param {Node} statement - Top-level statement.
+ * @param {Map<string, string>} imports - Imports being collected.
+ */
+function addUseGroup(statement: Node, imports: Map<string, string>): void {
+    if (statement.kind !== 'usegroup' || !isClassUse((statement as UseGroup).type)) {
+        return;
     }
-    return handleStaticLookup(node);
+    const group = statement as UseGroup;
+    group.items.forEach((item) => addUseItem(group.name, item, imports));
+}
+
+/**
+ * Collects the class imports (`use` statements) of a file, keyed by lowercase alias because PHP
+ * class names are case-insensitive. `use function` and `use const` import no classes.
+ *
+ * @example
+ * ```php
+ * use local_a\external\get_thing;                  // 'get_thing' => 'local_a\external\get_thing'
+ * use local_a\external as ext;                     // 'ext'       => 'local_a\external'
+ * use local_b\external\{first, second as renamed}; // 'renamed'   => 'local_b\external\second'
+ * ```
+ *
+ * @param {Program | Node} program - Root Program AST node.
+ * @returns {Map<string, string>} Imported names by lowercase alias.
+ */
+export function collectClassImports(program: Program | Node): Map<string, string> {
+    const imports = new Map<string, string>();
+    if (isProgram(program)) {
+        program.children.forEach((statement) => addUseGroup(statement, imports));
+    }
+    return imports;
 }
 
 /**

@@ -56,7 +56,7 @@ describe('Integration Flow: extractWebservice (Functional Pipeline)', () => {
             methodname: 'get_items',
             description: 'Get sample items from fixture'
         };
-        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue([mockService]);
+        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue({ services: [mockService], unreadable: [] });
 
         (ClassResolver.resolveClass as jest.Mock).mockResolvedValue(
             'mod/sample/classes/external/sample_service_with_exporter.php'
@@ -111,7 +111,7 @@ describe('Integration Flow: extractWebservice (Functional Pipeline)', () => {
             name: 'unknown_service',
             classname: 'unknown_class'
         };
-        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue([unresolvableService]);
+        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue({ services: [unresolvableService], unreadable: [] });
         (ClassResolver.resolveClass as jest.Mock).mockResolvedValue(null);
 
         const { schemas, errors } = await extractWebservice({ moodlePath });
@@ -131,11 +131,11 @@ describe('Integration Flow: extractWebservice (Functional Pipeline)', () => {
             './test/fixtures/mock_moodle/mod/sample/db/services.php'
         ]);
         (AstManager.getAst as jest.Mock).mockResolvedValue({ type: 'Program', body: [] });
-        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue([{
+        (ServiceExtractor.extractServices as jest.Mock).mockReturnValue({ services: [{
             name: 'mod_sample_service',
             classname: 'test_fixtures\\sample',
             methodname: 'execute'
-        }]);
+        }], unreadable: [] });
         (ClassResolver.resolveClass as jest.Mock).mockResolvedValue('sample.php');
         mockBatchOutcome({ mod_sample_service: { parameters: { keys: {} }, returns: { keys: {} } } });
 
