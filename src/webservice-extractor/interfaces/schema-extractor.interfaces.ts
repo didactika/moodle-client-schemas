@@ -91,7 +91,7 @@ export interface ExtractWebserviceOptions {
     concurrency?: number;
     /**
      * Maximum time in milliseconds the PHP sandbox may spend on a single service without progress
-     * (default: 15000). Services left pending after a stall are retried in isolated processes.
+     * (default: 15000). Services left pending after a stall continue in a new batch process.
      */
     timeout?: number;
     /**

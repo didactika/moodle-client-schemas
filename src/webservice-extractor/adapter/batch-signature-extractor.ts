@@ -6,7 +6,10 @@ import {
     BatchExecutionResult,
     BatchProcessState,
     BatchProgressListener,
-    IdleWatchdog
+    IdleWatchdog,
+    BatchRunContext,
+    BatchRound,
+    BatchRoundPlan
 } from '../interfaces/batch.interfaces';
 import { BatchExtractionOptions } from '../interfaces/runtime.interfaces';
 import { SignatureExtractionPayload } from '../interfaces/signature.interfaces';
@@ -320,11 +323,11 @@ function handleAbortedProcess(
 }
 
 /**
- * Handles termination of the batch child process. Every service without a result goes to the
- * isolated fallback, including the one the process died on (die(), exit() or a fatal error): all
- * services share the process, so the crash may come from state another service left behind, such
- * as a stub declared by the JIT autoloader for a class that a later service loads for real. If the
- * service also fails in isolation, that failure is its real error.
+ * Handles termination of the batch child process, leaving in `uncompleted` every service without
+ * a result. That includes the one the process died on (die(), exit() or a fatal error), which is
+ * not reported as failed: all services share the process, so the crash may come from state another
+ * service left behind, such as a stub declared by the JIT autoloader for a class that a later
+ * service loads for real. It is retried alone, and if it also fails there, that is its real error.
  *
  * @param {BatchProcessState} state - Process state.
  * @param {BatchServiceItem[]} items - Items array.
@@ -348,32 +351,50 @@ function createProcessState(timeoutMs: number): BatchProcessState {
 }
 
 /**
+ * Counts the services that already have a result.
+ *
+ * @param {BatchExecutionResult} result - Accumulator.
+ * @returns {number} Signatures plus errors.
+ */
+function countResults(result: BatchExecutionResult): number {
+    return result.signatures.size + result.errors.size;
+}
+
+/**
+ * Summarizes how a batch process ended.
+ *
+ * @param {BatchProcessState} state - Process state.
+ * @param {BatchExecutionResult} result - Accumulator, with the pending services of this process.
+ * @param {number} resultsBefore - Results counted before the process started.
+ * @returns {BatchRound} Outcome of the process.
+ */
+function describeRound(state: BatchProcessState, result: BatchExecutionResult, resultsBefore: number): BatchRound {
+    return {
+        pending: result.uncompleted,
+        crashed: !state.timedOut && result.uncompleted.length > 0,
+        progressed: countResults(result) > resultsBefore
+    };
+}
+
+/**
  * Executes batch runner process via child_process.spawn.
  *
  * @param {BatchServiceItem[]} items - Service payloads.
- * @param {string} moodlePath - Moodle root path.
- * @param {number} timeoutMs - Idle timeout between completed services.
- * @param {BatchProgressListener} [onProgress] - Progress listener.
- * @param {BatchExtractionOptions} [options] - Runtime options.
- * @returns {Promise<BatchExecutionResult>} Extraction result.
+ * @param {BatchRunContext} ctx - Settings and accumulator shared by every process of the extraction.
+ * @returns {Promise<BatchRound>} How the process ended.
  */
-async function runBatchProcess(
-    items: BatchServiceItem[],
-    moodlePath: string,
-    timeoutMs: number,
-    onProgress?: BatchProgressListener,
-    options?: BatchExtractionOptions
-): Promise<BatchExecutionResult> {
+async function runBatchProcess(items: BatchServiceItem[], ctx: BatchRunContext): Promise<BatchRound> {
     const binary = await getPhpBinary();
-    const result = createEmptyBatchResult();
-    const state = createProcessState(timeoutMs);
+    const { result } = ctx;
+    const state = createProcessState(ctx.timeoutMs);
+    const resultsBefore = countResults(result);
 
     return new Promise((resolve) => {
-        const child = spawn(binary, [getBatchCliExecutorPath(), '--moodle-root', moodlePath], {
+        const child = spawn(binary, [getBatchCliExecutorPath(), '--moodle-root', ctx.moodlePath], {
             stdio: ['pipe', 'pipe', 'ignore'],
-            env: buildPhpEnv(options?.dataroot)
+            env: buildPhpEnv(ctx.options?.dataroot)
         });
-        const watchdog = createIdleWatchdog(child, timeoutMs, state);
+        const watchdog = createIdleWatchdog(child, ctx.timeoutMs, state);
         const rl = readline.createInterface({ input: child.stdout! });
 
         const finalize = (): void => {
@@ -384,12 +405,12 @@ async function runBatchProcess(
             watchdog.clear();
             rl.close();
             handleProcessClose(state, items, result);
-            resolve(result);
+            resolve(describeRound(state, result, resultsBefore));
         };
 
         rl.on('line', (line) => {
             watchdog.reset();
-            handleIncomingLine(line, result, items.length, onProgress);
+            handleIncomingLine(line, result, ctx.total, ctx.onProgress);
         });
         child.on('error', (err) => {
             state.spawnError = err;
@@ -507,7 +528,8 @@ function createEmptyBatchResult(): BatchExecutionResult {
 }
 
 /**
- * Executes batch runner process and executes isolated fallback if any uncompleted items remain.
+ * Runs batch processes until no service is left, then retries alone the services a process died
+ * on or that a process without any result left.
  *
  * @param {BatchServiceItem[]} items - Items to extract.
  * @param {string} moodlePath - Moodle root path.
@@ -523,9 +545,50 @@ async function processBatchAndFallback(
     onProgress?: BatchProgressListener,
     options?: BatchExtractionOptions
 ): Promise<BatchExecutionResult> {
-    const result = await runBatchProcess(items, moodlePath, timeoutMs, onProgress, options);
-    await resolveUncompletedViaFallback(result.uncompleted, moodlePath, result, timeoutMs, onProgress, options);
+    const result = createEmptyBatchResult();
+    const ctx: BatchRunContext = { moodlePath, timeoutMs, result, total: items.length, onProgress, options };
+    const isolated = await runBatchRounds(items, ctx);
+    await resolveUncompletedViaFallback(isolated, moodlePath, result, timeoutMs, onProgress, options);
     return result;
+}
+
+/**
+ * Decides where the services a batch process left go next, so a crash costs one isolated
+ * process instead of one per remaining service:
+ * - the process gave no result (e.g. Moodle could not boot): every service is retried alone;
+ * - it died on a service: that one is retried alone, the rest go to a new batch process;
+ * - it timed out (the stalled service is already reported): the rest go to a new batch process.
+ * Each new batch process starts with fewer services, so the rounds always end.
+ *
+ * @param {BatchRound} round - How the last batch process ended.
+ * @returns {BatchRoundPlan} Services for the next batch process and for isolated retries.
+ */
+function planNextRound(round: BatchRound): BatchRoundPlan {
+    if (!round.progressed) {
+        return { batch: [], isolated: round.pending };
+    }
+    if (round.crashed) {
+        return { batch: round.pending.slice(1), isolated: round.pending.slice(0, 1) };
+    }
+    return { batch: round.pending, isolated: [] };
+}
+
+/**
+ * Runs batch processes until every service has a result or is left for an isolated retry.
+ *
+ * @param {BatchServiceItem[]} items - Items to extract.
+ * @param {BatchRunContext} ctx - Settings and accumulator shared by every process.
+ * @returns {Promise<BatchServiceItem[]>} Services to retry one per process.
+ */
+async function runBatchRounds(items: BatchServiceItem[], ctx: BatchRunContext): Promise<BatchServiceItem[]> {
+    const isolated: BatchServiceItem[] = [];
+    let pending = items;
+    while (pending.length > 0) {
+        const plan = planNextRound(await runBatchProcess(pending, ctx));
+        isolated.push(...plan.isolated);
+        pending = plan.batch;
+    }
+    return isolated;
 }
 
 /**

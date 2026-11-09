@@ -117,8 +117,8 @@ function extractWebservice(options: ExtractWebserviceOptions): Promise<ExtractWe
 |---|---|---|---|
 | `moodlePath` | `string` | *Required* | Absolute or relative path to the local Moodle source codebase (supports `~/` expansion, also on Windows). |
 | `services` | `string[]` | `['*']` | Filter list of webservices to extract. Supports exact names (`'core_user_get_users'`) and wildcard prefixes (`'core_*'`, `'mod_assign_*'`). Pass `['*']` or omit to extract all available webservices. |
-| `concurrency` | `number` | `8` | Maximum number of concurrent isolated PHP processes used to retry services left pending after a crash or stall of the batch runner. |
-| `timeout` | `number` | `15000` | Maximum time (ms) the PHP sandbox may spend on a single service without progress. The stalled service is reported as `INTROSPECTION_FAILED`; the remaining ones are retried in isolated processes. |
+| `concurrency` | `number` | `8` | Maximum number of concurrent isolated PHP processes used to retry, one by one, the services the batch runner died on. |
+| `timeout` | `number` | `15000` | Maximum time (ms) the PHP sandbox may spend on a single service without progress. The stalled service is reported as `INTROSPECTION_FAILED`; the remaining ones continue in a new batch process. |
 | `progress` | `boolean \| (progress: WebServiceProgress) => void` | `undefined` | `true` renders a terminal progress card; a function receives progress snapshots. |
 
 ---
@@ -526,7 +526,7 @@ const { schemas, errors } = await extractWebservice({
 
 ### 4. Tuning Recovery for Large or Slow Codebases
 
-All services are introspected by a single streaming PHP batch process. If it crashes, every service without a result is retried in an isolated process, including the one it crashed on, since the crash may come from state another service left in the shared process; a service that also fails alone reports that error. If a service stalls longer than `timeout`, that service is reported and the remaining ones are retried the same way. At most `concurrency` isolated processes run at a time:
+All services are introspected by a single streaming PHP batch process. If it crashes, the services after the one it crashed on continue in a new batch process, and that service is retried alone in an isolated process, since the crash may come from state another service left in the shared process; a service that also fails alone reports that error. If a service stalls longer than `timeout`, that service is reported and the remaining ones continue in a new batch process. If a batch process ends without any result (for example, Moodle cannot boot), its services are retried in isolated processes. At most `concurrency` isolated processes run at a time:
 
 ```typescript
 const { schemas, errors } = await extractWebservice({
@@ -597,7 +597,7 @@ More scripts in [examples/](examples/).
    - **Modern PSR-4:** Resolves component namespaces using `lib/components.json` or `core_component` class mapping.
    - **Subplugin Hierarchy:** Dynamically discovers subplugin directories from each plugin's `db/subplugins.json` (`plugintypes`, or `subplugintypes` relative to the plugin), or from `db/subplugins.php` when the plugin has no JSON file (Moodle < 3.8, and a fallback up to 4.5).
    - **Core Subsystems:** Locates subsystem handlers in `lib/classes/*_external.php` or modern `lib/external/externallib.php`.
-5. **Sandboxed PHP Introspector:** Streams every service through one `batch-cli-executor.php` process (inactivity watchdog per service) on top of `headless-bootstrap.php`, invoking `classname::methodname_parameters()` and `classname::methodname_returns()` strictly. Services left pending by a crash or stall are retried with `cli-executor.php` in isolated processes (bounded by `concurrency`). For Moodle < 4.0, `legacy-syntax-stream-wrapper.php` serves every included file rewritten for PHP 8 syntax compatibility, in memory, so nothing is copied or written.
+5. **Sandboxed PHP Introspector:** Streams every service through one `batch-cli-executor.php` process (inactivity watchdog per service) on top of `headless-bootstrap.php`, invoking `classname::methodname_parameters()` and `classname::methodname_returns()` strictly. After a crash or stall, the remaining services continue in a new batch process, and the service a process died on is retried alone with `cli-executor.php` (isolated processes bounded by `concurrency`). For Moodle < 4.0, `legacy-syntax-stream-wrapper.php` serves every included file rewritten for PHP 8 syntax compatibility, in memory, so nothing is copied or written.
 
 ---
 

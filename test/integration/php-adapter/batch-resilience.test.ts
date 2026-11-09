@@ -28,6 +28,26 @@ class probe {
 }
 `;
 
+// Each method writes which runner script (and process) introspected it.
+const RECORDER_CLASS = `<?php
+namespace local_slow\\external;
+
+class recorder {
+    private static function record(string $method): void {
+        $line = $method . ' ' . basename($_SERVER['SCRIPT_FILENAME']) . ' ' . getmypid() . "\\n";
+        file_put_contents(getenv('MOODLE_SCHEMAS_DATAROOT') . '/runs.log', $line, FILE_APPEND);
+    }
+    public static function ok1_parameters() { self::record('ok1'); return (object)['keys' => []]; }
+    public static function ok1_returns() { return null; }
+    public static function dies_parameters() { self::record('dies'); die('crash'); }
+    public static function dies_returns() { return null; }
+    public static function ok2_parameters() { self::record('ok2'); return (object)['keys' => []]; }
+    public static function ok2_returns() { return null; }
+    public static function ok3_parameters() { self::record('ok3'); return (object)['keys' => []]; }
+    public static function ok3_returns() { return null; }
+}
+`;
+
 function item(serviceName: string, methodname: string): BatchServiceItem {
     return {
         serviceName,
@@ -69,6 +89,34 @@ describe('Integration Test: batch runner resilience', () => {
         expect(result.signatures.has('after_stall_1')).toBe(true);
         expect(result.signatures.has('after_stall_2')).toBe(true);
         expect(result.uncompleted).toEqual([]);
+    }, 20000);
+
+    it('extracts the services after a crash in a new batch process and retries only the one it died on alone', async () => {
+        fs.writeFileSync(path.join(moodleRoot, 'local/slow/classes/external/recorder.php'), RECORDER_CLASS);
+        const recorded = (serviceName: string, methodname: string): BatchServiceItem => ({
+            serviceName,
+            classFile: 'local/slow/classes/external/recorder.php',
+            classname: 'local_slow\\external\\recorder',
+            methodname
+        });
+
+        const result = await extractBatchSignatures(
+            [recorded('before', 'ok1'), recorded('crash', 'dies'), recorded('after_1', 'ok2'), recorded('after_2', 'ok3')],
+            moodleRoot,
+            15000,
+            undefined,
+            { dataroot }
+        );
+
+        const runs = fs.readFileSync(path.join(dataroot, 'runs.log'), 'utf-8').trim().split('\n').map((line) => line.split(' '));
+        const runner = (method: string) => runs.filter(([name]) => name === method).map(([, script, pid]) => `${script}:${pid}`);
+        expect(runner('ok2')).toHaveLength(1);
+        expect(runner('ok2')[0]).toMatch(/^batch-cli-executor\.php:/);
+        expect(runner('ok3')).toEqual(runner('ok2'));
+        expect(runner('ok1')).not.toEqual(runner('ok2'));
+        expect(runner('dies').map((run) => run.split(':')[0])).toEqual(['batch-cli-executor.php', 'cli-executor.php']);
+        expect([...result.signatures.keys()].sort()).toEqual(['after_1', 'after_2', 'before']);
+        expect(result.errors.get('crash')?.message).toContain('crash');
     }, 20000);
 
     it('reports a structured error instead of crashing when the PHP binary cannot be spawned', async () => {
