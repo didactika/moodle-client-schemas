@@ -114,7 +114,7 @@ concurrent calls do not interfere with each other.
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
-| `moodlePath` | `string` | required | Root of the Moodle source code. Absolute, relative to `process.cwd()`, or starting with `~`. The Moodle 5.1+ layout with a `public/` web root is detected automatically. |
+| `moodlePath` | `string` | required | Root of the Moodle source code. Absolute, relative to `process.cwd()`, or starting with `~/` (the home directory from `os.homedir()`, also on Windows, where `~\` works too; `~name` is not expanded). The Moodle 5.1+ layout with a `public/` web root is detected automatically. |
 | `services` | `string[]` | `['*']` | Services to extract. See [Service filters](#service-filters). |
 | `concurrency` | `number` | `8` | Maximum number of isolated PHP processes used to retry services after the batch process crashed or stalled. |
 | `timeout` | `number` | `15000` | Milliseconds the PHP sandbox may spend on one service without progress. The stalled service is reported as `INTROSPECTION_FAILED` and the rest are retried in isolated processes. |

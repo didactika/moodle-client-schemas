@@ -115,7 +115,7 @@ function extractWebservice(options: ExtractWebserviceOptions): Promise<ExtractWe
 
 | Property | Type | Default | Description |
 |---|---|---|---|
-| `moodlePath` | `string` | *Required* | Absolute or relative path to the local Moodle source codebase (supports `~` expansion). |
+| `moodlePath` | `string` | *Required* | Absolute or relative path to the local Moodle source codebase (supports `~/` expansion, also on Windows). |
 | `services` | `string[]` | `['*']` | Filter list of webservices to extract. Supports exact names (`'core_user_get_users'`) and wildcard prefixes (`'core_*'`, `'mod_assign_*'`). Pass `['*']` or omit to extract all available webservices. |
 | `concurrency` | `number` | `8` | Maximum number of concurrent isolated PHP processes used to retry services left pending after a crash or stall of the batch runner. |
 | `timeout` | `number` | `15000` | Maximum time (ms) the PHP sandbox may spend on a single service without progress. The stalled service is reported as `INTROSPECTION_FAILED`; the remaining ones are retried in isolated processes. |
@@ -177,6 +177,7 @@ The `moodlePath` option specifies the local filesystem directory containing the 
        moodlePath: '~/tmp/moodle'
    });
    ```
+   `~` is the home directory of the current user (`os.homedir()`), so it also works on Windows, where `~\tmp\moodle` is accepted too. `~name` is not expanded.
 
 3. **Relative Path (relative to the current working directory):**
    ```typescript

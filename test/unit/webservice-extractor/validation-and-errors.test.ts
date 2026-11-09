@@ -108,6 +108,40 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
         expect(result.errors[0].message).toContain('Moodle schema extraction requires PHP 8.0 or higher');
     });
 
+    describe('when moodlePath starts with ~ and HOME is not set, as in PowerShell and cmd', () => {
+        const savedHome = process.env.HOME;
+        const fixturesDir = path.resolve('./test/fixtures');
+
+        beforeEach(() => {
+            delete process.env.HOME;
+            jest.spyOn(os, 'homedir').mockReturnValue(fixturesDir);
+            (PhpRuntime.validatePhpRuntime as jest.Mock).mockResolvedValue({ valid: true, binaryPath: 'php' });
+            (Scanner.findFiles as jest.Mock).mockResolvedValue([]);
+        });
+
+        afterEach(() => {
+            process.env.HOME = savedHome;
+            jest.restoreAllMocks();
+        });
+
+        it.each(['~/mock_moodle', ...(path.sep === '\\' ? ['~\\mock_moodle'] : [])])(
+            'expands %s from the user home directory',
+            async (moodlePath) => {
+                const result = await extractWebservice({ moodlePath });
+
+                expect(Scanner.findFiles).toHaveBeenCalledWith(path.join(fixturesDir, 'mock_moodle'), ['*/db/services.php']);
+                expect(result.errors[0].message).toContain('no services.php files discovered');
+            }
+        );
+
+        it('does not expand ~name, which is not the home directory of the current user', async () => {
+            const result = await extractWebservice({ moodlePath: '~mock_moodle' });
+
+            expect(result.errors[0].code).toBe('INVALID_MOODLE_PATH');
+            expect(result.errors[0].message).toContain(path.resolve('~mock_moodle'));
+        });
+    });
+
     it('should report INVALID_MOODLE_PATH when directory contains no services.php', async () => {
         const moodlePath = path.resolve('./test/fixtures/mock_moodle');
         (PhpRuntime.validatePhpRuntime as jest.Mock).mockResolvedValue({ valid: true, binaryPath: 'php' });

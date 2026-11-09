@@ -1,4 +1,5 @@
 import fs from 'fs/promises';
+import os from 'os';
 import path from 'path';
 import { MoodleService } from './interfaces/service-extractor.interfaces';
 import {
@@ -524,15 +525,27 @@ async function collectAllServices(serviceFiles: string[], moodlePath: string): P
 }
 
 /**
+ * Checks whether a path starts with the home directory of the current user: `~` alone or followed
+ * by a separator (`~/`, and `~\` on Windows). `~name` is someone else's home in a shell, so it is
+ * left as a relative path.
+ *
+ * @param {string} rawPath - Input path from options.
+ * @returns {boolean} True if the path starts with the home directory.
+ */
+function startsWithHomeDir(rawPath: string): boolean {
+    return rawPath === '~' || rawPath.startsWith('~/') || rawPath.startsWith(`~${path.sep}`);
+}
+
+/**
  * Normalizes input Moodle directory path to an absolute path supporting home directory expansion.
+ * The home directory comes from os.homedir(), since HOME is usually unset on Windows outside
+ * POSIX shells.
  *
  * @param {string} rawPath - Input path from options.
  * @returns {string} Normalized absolute path.
  */
 function resolveMoodlePath(rawPath: string): string {
-    const expanded = rawPath.startsWith('~')
-        ? path.join(process.env.HOME ?? '', rawPath.slice(1))
-        : rawPath;
+    const expanded = startsWithHomeDir(rawPath) ? path.join(os.homedir(), rawPath.slice(1)) : rawPath;
     return path.resolve(expanded);
 }
 
