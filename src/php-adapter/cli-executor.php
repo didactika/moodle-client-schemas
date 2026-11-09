@@ -121,6 +121,7 @@ foreach ($safeCoreLibraries as $coreLibPath) {
         }
     }
 }
+\Didactika\MoodleClientSchemas\Bootstrap\HeadlessBootstrap::defineLibraryConstants();
 
 $cleanFile = ltrim($file, '/');
 $fullPath = \Didactika\MoodleClientSchemas\Introspection\SignatureIntrospector::resolveClassFile($CFG, $moodleRoot, $cleanFile);

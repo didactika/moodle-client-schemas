@@ -8,12 +8,12 @@ namespace Didactika\MoodleClientSchemas\Bootstrap;
  */
 class headless_moodle_database {
     public function __call($name, $args) { return false; }
-    public function get_records($table, array $conditions = null, $sort = '', $fields = '*', $limitfrom = 0, $limitnum = 0) { return []; }
-    public function get_records_menu($table, array $conditions = null, $sort = '', $fields = '*', $limitfrom = 0, $limitnum = 0) { return []; }
-    public function get_records_select_menu($table, $select = '', array $params = null, $sort = '', $fields = '*', $limitfrom = 0, $limitnum = 0) { return []; }
-    public function get_records_sql_menu($sql, array $params = null, $limitfrom = 0, $limitnum = 0) { return []; }
-    public function get_record($table, array $conditions = null, $fields = '*', $strictness = 0) { return false; }
-    public function get_field($table, $return, array $conditions = null, $strictness = 0) { return false; }
+    public function get_records($table, ?array $conditions = null, $sort = '', $fields = '*', $limitfrom = 0, $limitnum = 0) { return []; }
+    public function get_records_menu($table, ?array $conditions = null, $sort = '', $fields = '*', $limitfrom = 0, $limitnum = 0) { return []; }
+    public function get_records_select_menu($table, $select = '', ?array $params = null, $sort = '', $fields = '*', $limitfrom = 0, $limitnum = 0) { return []; }
+    public function get_records_sql_menu($sql, ?array $params = null, $limitfrom = 0, $limitnum = 0) { return []; }
+    public function get_record($table, ?array $conditions = null, $fields = '*', $strictness = 0) { return false; }
+    public function get_field($table, $return, ?array $conditions = null, $strictness = 0) { return false; }
     public function get_config($plugin = 'core', $name = null) { return false; }
     public function get_tables($usecache = true) { return []; }
 }
@@ -29,7 +29,7 @@ class HeadlessBootstrap {
      * @return void
      */
     public static function initialize(string $moodleRoot): void {
-        self::defineCoreConstants();
+        self::defineEnvironmentConstants();
         self::initializeConfig($moodleRoot);
         self::configureIncludePath();
         self::initializeSuperglobals();
@@ -37,12 +37,13 @@ class HeadlessBootstrap {
     }
 
     /**
-     * Defines mandatory Moodle core, parameter, feature, and debug constants.
+     * Defines the constants a Moodle site sets up before loading any library: script mode, caches,
+     * output and the site and system context ids. Every Moodle file needs MOODLE_INTERNAL.
      *
      * @return void
      */
-    public static function defineCoreConstants(): void {
-        $constants = [
+    public static function defineEnvironmentConstants(): void {
+        self::defineMissing([
             'CLI_SCRIPT'             => true,
             'MOODLE_INTERNAL'        => true,
             'PHPUNIT_TEST'           => false,
@@ -50,11 +51,26 @@ class HeadlessBootstrap {
             'CACHE_DISABLE_STORES'   => true,
             'NO_OUTPUT_BUFFERING'    => true,
             'NO_DEBUG_DISPLAY'       => true,
-            'IGNORE_MISSING'         => 1,
-            'MUST_EXIST'             => 2,
-            'IGNORE_MULTIPLE'        => 3,
+            'BEHAT_TEST'             => false,
+            'BEHAT_PARALLEL'         => false,
             'SITEID'                 => 1,
-            'SYSCONTEXTID'           => 1,
+            'SYSCONTEXTID'           => 1
+        ]);
+    }
+
+    /**
+     * Defines the constants of Moodle libraries the sandbox does not load (moodlelib.php,
+     * weblib.php, dmllib.php...), with Moodle's values. Call it after loading the libraries the
+     * sandbox does load, so the ones they define (DEBUG_* in setuplib.php, CONTEXT_* in
+     * accesslib.php) keep Moodle's own definition.
+     *
+     * @return void
+     */
+    public static function defineLibraryConstants(): void {
+        self::defineMissing([
+            'IGNORE_MISSING'         => 0,
+            'IGNORE_MULTIPLE'        => 1,
+            'MUST_EXIST'             => 2,
             'PARAM_RAW'              => 'raw',
             'PARAM_RAW_TRIMMED'      => 'raw_trimmed',
             'PARAM_CLEAN'            => 'clean',
@@ -138,23 +154,16 @@ class HeadlessBootstrap {
             'DEBUG_NONE'             => 0,
             'DEBUG_MINIMAL'          => 5,
             'DEBUG_NORMAL'           => 15,
-            'DEBUG_ALL'              => 6143,
+            // E_ALL & ~E_STRICT and E_ALL | E_STRICT, as setuplib.php defines them on PHP 8.
+            'DEBUG_ALL'              => 30719,
             'DEBUG_DEVELOPER'        => 32767,
-            'BEHAT_TEST'             => false,
-            'BEHAT_PARALLEL'         => false,
             'CONTEXT_SYSTEM'         => 10,
             'CONTEXT_USER'           => 30,
             'CONTEXT_COURSECAT'      => 40,
             'CONTEXT_COURSE'         => 50,
             'CONTEXT_MODULE'         => 70,
             'CONTEXT_BLOCK'          => 80
-        ];
-
-        foreach ($constants as $name => $value) {
-            if (!defined($name)) {
-                define($name, $value);
-            }
-        }
+        ]);
 
         if (!defined('core\DEBUG_DEVELOPER')) {
             eval('namespace core {
@@ -162,12 +171,26 @@ class HeadlessBootstrap {
                     define("core\DEBUG_NONE", 0);
                     define("core\DEBUG_MINIMAL", 5);
                     define("core\DEBUG_NORMAL", 15);
-                    define("core\DEBUG_ALL", 6143);
+                    define("core\DEBUG_ALL", 30719);
                     define("core\DEBUG_DEVELOPER", 32767);
                     define("core\BEHAT_TEST", false);
                     define("core\BEHAT_PARALLEL", false);
                 }
             }');
+        }
+    }
+
+    /**
+     * Defines each constant that is not defined yet.
+     *
+     * @param array<string, mixed> $constants Constant values by name.
+     * @return void
+     */
+    private static function defineMissing(array $constants): void {
+        foreach ($constants as $name => $value) {
+            if (!defined($name)) {
+                define($name, $value);
+            }
         }
     }
 

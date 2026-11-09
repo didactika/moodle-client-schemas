@@ -113,4 +113,25 @@ describe('Native Headless Bootstrap Engine', () => {
       fs.rmSync(moodleRoot, { recursive: true, force: true });
     }
   });
+
+  it('should leave library constants to Moodle and fill the missing ones with Moodle values, without warnings', async () => {
+    const moodleRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'moodle_bootstrap_test_'));
+    try {
+      const { stdout, stderr } = await execFileAsync('php', ['-n', '-d', 'display_errors=stderr', '-r', `
+        error_reporting(E_ALL);
+        require '${HEADLESS_BOOTSTRAP}';
+        \\Didactika\\MoodleClientSchemas\\Bootstrap\\HeadlessBootstrap::initialize('${moodleRoot}');
+        $beforeLibraries = defined('CONTEXT_SYSTEM');
+        // What setuplib.php does when the sandbox loads it.
+        define('DEBUG_ALL', 12345);
+        \\Didactika\\MoodleClientSchemas\\Bootstrap\\HeadlessBootstrap::defineLibraryConstants();
+        echo json_encode([$beforeLibraries, MOODLE_INTERNAL, DEBUG_ALL, IGNORE_MISSING, IGNORE_MULTIPLE, MUST_EXIST, CONTEXT_SYSTEM]);
+      `], { env: { ...process.env, MOODLE_SCHEMAS_DATAROOT: path.join(moodleRoot, 'dataroot') } });
+
+      expect(stderr).toBe('');
+      expect(JSON.parse(stdout)).toEqual([false, true, 12345, 0, 1, 2, 10]);
+    } finally {
+      fs.rmSync(moodleRoot, { recursive: true, force: true });
+    }
+  });
 });

@@ -103,6 +103,7 @@ foreach ($safeCoreLibraries as $coreLibPath) {
         }
     }
 }
+\Didactika\MoodleClientSchemas\Bootstrap\HeadlessBootstrap::defineLibraryConstants();
 
 // 4. Read STDIN
 $stdinContent = file_get_contents('php://stdin');
