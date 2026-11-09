@@ -88,6 +88,9 @@ require_once __DIR__ . '/introspection/signature-introspector.php';
 $safeCoreLibraries = [
     $CFG->dirroot . '/cache/classes/interfaces.php',
     $CFG->libdir . '/setuplib.php',
+    // Every Moodle request loads it (setup.php); among others it holds debugging(), which the
+    // autoloader calls before aliasing a class listed in db/renamedclasses.php.
+    $CFG->libdir . '/weblib.php',
     $CFG->libdir . '/outputcomponents.php',
     $CFG->libdir . '/outputrenderers.php',
     $CFG->libdir . '/accesslib.php',

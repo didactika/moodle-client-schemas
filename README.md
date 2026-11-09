@@ -686,7 +686,7 @@ The codebase strictly enforces ESLint rules, TypeScript strict typing, and a max
 npm run build      # Compile dual CJS/ESM distribution and TypeScript declarations (.d.ts)
 npm run lint       # Validate code style, complexity <= 3, and zero unused variables
 npm run typecheck  # Validate types with tsc --noEmit
-npm test           # Run full verification (46 unit & integration test suites, 356 tests)
+npm test           # Run full verification (46 unit & integration test suites, 357 tests)
 ```
 
 ---

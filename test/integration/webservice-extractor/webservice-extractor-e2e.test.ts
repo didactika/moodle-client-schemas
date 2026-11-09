@@ -474,6 +474,61 @@ class local_x_extra_external extends \\core_external\\external_api {
         });
     });
 
+    describe('with a service class listed in db/renamedclasses.php', () => {
+        let moodleCopy: string;
+
+        beforeAll(() => {
+            moodleCopy = copyAsMoodle35('renamed_moodle_');
+            // core_component calls debugging() from lib/weblib.php before aliasing a renamed class.
+            fs.writeFileSync(path.join(moodleCopy, 'lib/weblib.php'), `<?php
+function debugging($message = '', $level = 0, $backtrace = null) {
+    return false;
+}
+`);
+            const localDir = path.join(moodleCopy, 'local/renamed');
+            fs.mkdirSync(path.join(localDir, 'db'), { recursive: true });
+            fs.mkdirSync(path.join(localDir, 'classes/external'), { recursive: true });
+            fs.writeFileSync(path.join(localDir, 'db/services.php'), `<?php
+$functions = array(
+    'local_renamed_get_label' => array(
+        'classname'   => 'local_renamed\\external\\old_get_label',
+        'description' => 'Service still declared with the old class name',
+        'type'        => 'read'
+    )
+);
+`);
+            fs.writeFileSync(path.join(localDir, 'db/renamedclasses.php'), `<?php
+$renamedclasses = array(
+    'local_renamed\\external\\old_get_label' => 'local_renamed\\external\\get_label',
+);
+`);
+            fs.writeFileSync(path.join(localDir, 'classes/external/get_label.php'), `<?php
+namespace local_renamed\\external;
+
+class get_label extends \\core_external\\external_api {
+    public static function execute_parameters() {
+        return new \\core_external\\external_function_parameters([]);
+    }
+
+    public static function execute_returns() {
+        return new \\core_external\\external_value(PARAM_TEXT, 'Label');
+    }
+}
+`);
+        });
+
+        afterAll(() => {
+            fs.rmSync(path.dirname(moodleCopy), { recursive: true, force: true });
+        });
+
+        it('loads the class through its new name, as the Moodle autoloader does', async () => {
+            const { schemas, errors } = await extractWebservice({ moodlePath: moodleCopy, services: ['local_renamed_get_label'] });
+
+            expect(errors).toEqual([]);
+            expect(schemas[0].returns).toMatchObject({ kind: 'value', type: 'text' });
+        });
+    });
+
     describe('with Moodle < 3.8 local and theme plugins, whose types are added outside the plugin types array', () => {
         let moodleCopy: string;
 
