@@ -81,7 +81,9 @@ function runBatch(moodleRoot: string, items: object[]): Promise<StreamLine[]> {
         });
         child.stdin.end(JSON.stringify(items));
         child.on('close', () => {
-            resolve(stdout.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as StreamLine));
+            // The first line only says Moodle has booted.
+            const lines = stdout.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+            resolve(lines.filter((line) => 'serviceName' in line) as StreamLine[]);
         });
     });
 }

@@ -26,6 +26,9 @@ import { resolveErrorCode } from '../utils/error-code-utils';
 
 const DEFAULT_FALLBACK_CONCURRENCY = 8;
 
+/** Time a batch process may take to boot the Moodle sandbox before its first service starts. */
+const PHP_STARTUP_TIMEOUT_MS = 60000;
+
 /**
  * Resolves absolute path to batch-cli-executor.php across source and dist builds.
  *
@@ -233,7 +236,9 @@ function terminateChild(child: ChildProcess): void {
 }
 
 /**
- * Creates an inactivity watchdog: it fires only when no service completes within timeoutMs.
+ * Creates an inactivity watchdog: it fires only when no service completes within timeoutMs. Until
+ * the runner prints its first line (the `ready` line once Moodle has booted), it allows
+ * PHP_STARTUP_TIMEOUT_MS instead, so a slow boot does not count against the first service.
  *
  * @param {ChildProcess} child - Active child process.
  * @param {number} timeoutMs - Max idle duration in ms between completed services.
@@ -242,22 +247,22 @@ function terminateChild(child: ChildProcess): void {
  */
 function createIdleWatchdog(child: ChildProcess, timeoutMs: number, state: BatchProcessState): IdleWatchdog {
     let timer: NodeJS.Timeout | null = null;
-    const arm = (): void => {
+    const arm = (ms: number): void => {
         timer = setTimeout(() => {
             state.timedOut = true;
             terminateChild(child);
-        }, timeoutMs);
+        }, ms);
     };
     const clear = (): void => {
         if (timer) {
             clearTimeout(timer);
         }
     };
-    arm();
+    arm(Math.max(timeoutMs, PHP_STARTUP_TIMEOUT_MS));
     return {
         reset: () => {
             clear();
-            arm();
+            arm(timeoutMs);
         },
         clear
     };

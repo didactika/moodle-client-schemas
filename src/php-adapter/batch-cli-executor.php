@@ -117,7 +117,11 @@ if (!is_array($items)) {
     exit(1);
 }
 
-// 5. Stream extraction loop
+// 5. Tell the caller Moodle has booted: its inactivity timeout applies per service from here on
+fwrite(STDOUT, json_encode(['ready' => true]) . "\n");
+fflush(STDOUT);
+
+// 6. Stream extraction loop
 foreach ($items as $item) {
     $serviceName = $item['serviceName'] ?? 'unknown';
 

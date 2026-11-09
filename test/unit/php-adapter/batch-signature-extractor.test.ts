@@ -52,20 +52,4 @@ describe('Unit Test: batch-signature-extractor.ts TypeScript Adapter', () => {
         expect(result.uncompleted.length).toBe(0);
     });
 
-    it('should abort and mark items as timed out when timeoutMs is exceeded', async () => {
-        const items: BatchServiceItem[] = [
-            {
-                serviceName: 'timeout_service',
-                classFile: 'mod/sample/classes/external/sample_service_with_exporter.php',
-                classname: 'mod_sample\\external\\sample_service_with_exporter',
-                methodname: 'get_items'
-            }
-        ];
-
-        // Extreme timeout of 1ms to force watchdog triggering
-        const result = await extractBatchSignatures(items, MOCK_MOODLE, 1);
-        expect(result.errors.has('timeout_service')).toBe(true);
-        expect(result.errors.get('timeout_service')?.message).toContain('Execution timed out');
-    });
-
 });

@@ -76,7 +76,7 @@ describe('Integration Test: batch runner resilience', () => {
         fs.rmSync(moodleRoot, { recursive: true, force: true });
     });
 
-    it('times out only the stalled service and recovers the remaining ones through isolated fallback', async () => {
+    it('times out only the stalled service and continues with the remaining ones in a new batch process', async () => {
         const result = await extractBatchSignatures(
             [item('stalled', 'slow'), item('after_stall_1', 'fast'), item('after_stall_2', 'fast')],
             moodleRoot,
@@ -89,6 +89,17 @@ describe('Integration Test: batch runner resilience', () => {
         expect(result.signatures.has('after_stall_1')).toBe(true);
         expect(result.signatures.has('after_stall_2')).toBe(true);
         expect(result.uncompleted).toEqual([]);
+    }, 20000);
+
+    it('does not count a slow Moodle boot against the timeout of the first service', async () => {
+        // The sandbox loads lib/setuplib.php while it boots, before the first service.
+        fs.mkdirSync(path.join(moodleRoot, 'lib'));
+        fs.writeFileSync(path.join(moodleRoot, 'lib/setuplib.php'), '<?php\nusleep(1500000);\n');
+
+        const result = await extractBatchSignatures([item('first', 'fast')], moodleRoot, 1000, undefined, { dataroot });
+
+        expect(result.errors.get('first')).toBeUndefined();
+        expect(result.signatures.has('first')).toBe(true);
     }, 20000);
 
     it('extracts the services after a crash in a new batch process and retries only the one it died on alone', async () => {

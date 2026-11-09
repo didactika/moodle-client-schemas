@@ -85,7 +85,8 @@ describe('Unit Test: batch-cli-executor.php CLI Script', () => {
 
         const result = await runBatchScript(['--moodle-root', MOCK_MOODLE], payload);
         expect(result.code).toBe(0);
-        const line = result.stdout.trim();
+        const [ready, line] = result.stdout.trim().split('\n');
+        expect(JSON.parse(ready)).toEqual({ ready: true });
         const parsed = JSON.parse(line);
         expect(parsed.serviceName).toBe('mock_service');
         expect(parsed.success).toBe(true);
@@ -105,7 +106,7 @@ describe('Unit Test: batch-cli-executor.php CLI Script', () => {
 
         const result = await runBatchScript(['--moodle-root', MOCK_MOODLE], payload);
         expect(result.code).toBe(0);
-        const parsed = JSON.parse(result.stdout.trim());
+        const parsed = JSON.parse(result.stdout.trim().split('\n').pop() as string);
         expect(parsed.serviceName).toBe('missing_service');
         expect(parsed.success).toBe(false);
         expect(parsed.error).toContain('Class file not found on disk');

@@ -121,7 +121,7 @@ disk and the network. Only extract from codebases whose plugins you trust.
 | `moodlePath` | `string` | required | Root of the Moodle source code. Absolute, relative to `process.cwd()`, or starting with `~/` (the home directory from `os.homedir()`, also on Windows, where `~\` works too; `~name` is not expanded). The Moodle 5.1+ layout with a `public/` web root is detected automatically. |
 | `services` | `string[]` | `['*']` | Services to extract. An empty array extracts every service too. See [Service filters](#service-filters). |
 | `concurrency` | `number` | `8` | Maximum number of isolated PHP processes used to retry, one by one, the services the batch process died on. |
-| `timeout` | `number` | `15000` | Milliseconds the PHP sandbox may spend on one service without progress. The stalled service is reported as `INTROSPECTION_FAILED` and the rest continue in a new batch process. |
+| `timeout` | `number` | `15000` | Milliseconds the PHP sandbox may spend on one service without progress. Booting Moodle does not count: it has its own 60 s allowance. The stalled service is reported as `INTROSPECTION_FAILED` and the rest continue in a new batch process. |
 | `progress` | `boolean \| (p: WebServiceProgress) => void` | off | `true` prints a live progress card on the terminal; a function receives progress snapshots instead. |
 
 `moodlePath` must point at the Moodle root, the directory containing `version.php`

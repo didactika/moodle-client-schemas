@@ -119,7 +119,7 @@ function extractWebservice(options: ExtractWebserviceOptions): Promise<ExtractWe
 | `moodlePath` | `string` | *Required* | Absolute or relative path to the local Moodle source codebase (supports `~/` expansion, also on Windows). |
 | `services` | `string[]` | `['*']` | Filter list of webservices to extract. Supports exact names (`'core_user_get_users'`) and wildcard prefixes (`'core_*'`, `'mod_assign_*'`). Pass `['*']` or omit to extract all available webservices. |
 | `concurrency` | `number` | `8` | Maximum number of concurrent isolated PHP processes used to retry, one by one, the services the batch runner died on. |
-| `timeout` | `number` | `15000` | Maximum time (ms) the PHP sandbox may spend on a single service without progress. The stalled service is reported as `INTROSPECTION_FAILED`; the remaining ones continue in a new batch process. |
+| `timeout` | `number` | `15000` | Maximum time (ms) the PHP sandbox may spend on a single service without progress. Booting Moodle does not count: it has its own 60 s allowance. The stalled service is reported as `INTROSPECTION_FAILED`; the remaining ones continue in a new batch process. |
 | `progress` | `boolean \| (progress: WebServiceProgress) => void` | `undefined` | `true` renders a terminal progress card; a function receives progress snapshots. |
 
 ---
