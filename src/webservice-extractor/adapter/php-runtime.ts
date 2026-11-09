@@ -83,6 +83,17 @@ function evaluatePhpBanner(output: string, binary: string): PhpValidationResult 
 }
 
 /**
+ * Keeps a validated binary for getPhpBinary, so an extraction runs php -v only once.
+ *
+ * @param {PhpValidationResult} result - Validation result.
+ */
+function rememberValidBinary(result: PhpValidationResult): void {
+    if (result.valid && result.binaryPath) {
+        cachedSystemPhpBinary = result.binaryPath;
+    }
+}
+
+/**
  * Validates availability and version compatibility of the active PHP CLI runtime.
  *
  * @returns {Promise<PhpValidationResult>} Validation result object with descriptive error if invalid.
@@ -99,7 +110,9 @@ export async function validatePhpRuntime(): Promise<PhpValidationResult> {
             }
         };
     }
-    return evaluatePhpBanner(output, binary);
+    const result = evaluatePhpBanner(output, binary);
+    rememberValidBinary(result);
+    return result;
 }
 
 /**

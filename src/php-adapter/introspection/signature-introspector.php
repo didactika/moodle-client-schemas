@@ -175,6 +175,41 @@ class SignatureIntrospector {
     }
 
     /**
+     * Resolves the full path on disk of a class file given relative to the Moodle root, trying the
+     * mocked $CFG->dirroot and the root itself, without a leading public/ (Moodle 5.1+) and without a
+     * leading folder named like dirroot.
+     *
+     * @param object $cfg Moodle $CFG mock.
+     * @param string $moodleRoot Root path.
+     * @param string $cleanFile Relative class file, without a leading slash.
+     * @return string|null Existing path, or null when no candidate exists.
+     */
+    public static function resolveClassFile(object $cfg, string $moodleRoot, string $cleanFile): ?string {
+        $candidatePaths = [
+            $cfg->dirroot . '/' . $cleanFile,
+            $moodleRoot . '/' . $cleanFile
+        ];
+
+        if (str_starts_with($cleanFile, 'public/')) {
+            $withoutPublic = substr($cleanFile, 7);
+            $candidatePaths[] = $cfg->dirroot . '/' . $withoutPublic;
+            $candidatePaths[] = $moodleRoot . '/' . $withoutPublic;
+        }
+
+        $dirrootName = basename($cfg->dirroot);
+        if (strpos($cleanFile, $dirrootName . '/') === 0) {
+            $candidatePaths[] = $cfg->dirroot . '/' . substr($cleanFile, strlen($dirrootName) + 1);
+        }
+
+        foreach ($candidatePaths as $candidate) {
+            if (file_exists($candidate)) {
+                return $candidate;
+            }
+        }
+        return null;
+    }
+
+    /**
      * Ensures the service class can be loaded, distinguishing missing from unreadable files. The file
      * is the one TypeScript resolved by convention; when it does not exist, the class may still be
      * found by the Moodle autoloader (e.g. a class whose plugin directory TypeScript guessed wrong,

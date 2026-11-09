@@ -123,30 +123,7 @@ foreach ($safeCoreLibraries as $coreLibPath) {
 }
 
 $cleanFile = ltrim($file, '/');
-$candidatePaths = [
-    $CFG->dirroot . '/' . $cleanFile,
-    $moodleRoot . '/' . $cleanFile
-];
-
-if (str_starts_with($cleanFile, 'public/')) {
-    $withoutPublic = substr($cleanFile, 7);
-    $candidatePaths[] = $CFG->dirroot . '/' . $withoutPublic;
-    $candidatePaths[] = $moodleRoot . '/' . $withoutPublic;
-}
-
-$dirrootName = basename($CFG->dirroot);
-if (strpos($cleanFile, $dirrootName . '/') === 0) {
-    $stripped = substr($cleanFile, strlen($dirrootName) + 1);
-    $candidatePaths[] = $CFG->dirroot . '/' . $stripped;
-}
-
-$fullPath = null;
-foreach ($candidatePaths as $candidate) {
-    if (file_exists($candidate)) {
-        $fullPath = $candidate;
-        break;
-    }
-}
+$fullPath = \Didactika\MoodleClientSchemas\Introspection\SignatureIntrospector::resolveClassFile($CFG, $moodleRoot, $cleanFile);
 
 // 9. Load the class with output suppression, from its file or, without one, through the Moodle autoloader
 ob_start();

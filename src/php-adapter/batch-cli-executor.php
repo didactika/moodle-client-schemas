@@ -60,41 +60,6 @@ function emit_batch_stream_item(string $serviceName, bool $success, ?array $sign
     fflush(STDOUT);
 }
 
-/**
- * Resolves full path on disk for a class file across known candidate patterns.
- *
- * @param object $cfg Moodle $CFG mock.
- * @param string $moodleRoot Root path.
- * @param string $cleanFile Relative class file.
- * @return string|null Resolved path or null.
- */
-function resolve_service_filepath(object $cfg, string $moodleRoot, string $cleanFile): ?string {
-    $candidatePaths = [
-        $cfg->dirroot . '/' . $cleanFile,
-        $moodleRoot . '/' . $cleanFile
-    ];
-
-    if (str_starts_with($cleanFile, 'public/')) {
-        $withoutPublic = substr($cleanFile, 7);
-        $candidatePaths[] = $cfg->dirroot . '/' . $withoutPublic;
-        $candidatePaths[] = $moodleRoot . '/' . $withoutPublic;
-    }
-
-    $dirrootName = basename($cfg->dirroot);
-    if (strpos($cleanFile, $dirrootName . '/') === 0) {
-        $stripped = substr($cleanFile, strlen($dirrootName) + 1);
-        $candidatePaths[] = $cfg->dirroot . '/' . $stripped;
-    }
-
-    foreach ($candidatePaths as $candidate) {
-        if (file_exists($candidate)) {
-            return $candidate;
-        }
-    }
-
-    return null;
-}
-
 // 1. Validate CLI options
 $options = parse_batch_cli_arguments($argv);
 if (empty($options['moodle-root'])) {
@@ -164,7 +129,7 @@ foreach ($items as $item) {
     ob_start();
     try {
         $fullPath = \Didactika\MoodleClientSchemas\Introspection\SignatureIntrospector::assertLoadableFile(
-            resolve_service_filepath($CFG, $moodleRoot, $cleanFile),
+            \Didactika\MoodleClientSchemas\Introspection\SignatureIntrospector::resolveClassFile($CFG, $moodleRoot, $cleanFile),
             $cleanFile,
             $class
         );

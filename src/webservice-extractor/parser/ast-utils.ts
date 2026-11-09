@@ -7,7 +7,10 @@ import {
     Name,
     UseGroup,
     UseItem,
-    Node
+    Node,
+    PropertyLookup,
+    Bin as PhpBin,
+    Identifier
 } from 'php-parser';
 
 /** Name resolutions PHP applies `use` imports to: unqualified (`Foo`) and qualified (`Foo\Bar`). */
@@ -446,4 +449,115 @@ export function extractFieldValue(node: Node | null | undefined): string | null 
         return null;
     }
     return extractStringLiteral(node);
+}
+
+/**
+ * Extracts property name from a PropertyLookup offset object.
+ *
+ * @param {PropertyLookup} node - Property lookup node.
+ * @returns {string} Property name string.
+ */
+function extractOffsetName(node: PropertyLookup): string {
+    const offset = node.offset as { name?: unknown };
+    return offset?.name ? String(offset.name) : '';
+}
+
+/**
+ * Resolves property lookup identifiers (e.g. $CFG->admin -> 'admin', $CFG->dirroot -> '').
+ *
+ * @param {PropertyLookup} node - Property lookup node.
+ * @returns {string} Resolved identifier string.
+ */
+function resolvePropertyLookup(node: PropertyLookup): string {
+    const name = extractOffsetName(node);
+    return name === 'admin' ? 'admin' : '';
+}
+
+/**
+ * Resolves binary concatenation node into string pieces.
+ *
+ * @param {PhpBin} bin - Binary expression.
+ * @returns {string} Concatenated string.
+ */
+function resolveBinFragment(bin: PhpBin): string {
+    return resolvePathFragment(bin.left) + resolvePathFragment(bin.right);
+}
+
+/**
+ * Resolves string literal or property lookup node into string value.
+ *
+ * @param {Node} node - AST node.
+ * @returns {string} Resolved string.
+ */
+function resolveStringOrLookup(node: Node): string {
+    if (node.kind === 'string') {
+        return (node as PhpString).value;
+    }
+    if (node.kind === 'propertylookup') {
+        return resolvePropertyLookup(node as PropertyLookup);
+    }
+    return '';
+}
+
+/**
+ * Resolves recognized AST node kinds into path string values.
+ *
+ * @param {Node} node - AST node.
+ * @returns {string} Resolved string.
+ */
+function resolveNodeKind(node: Node): string {
+    if (node.kind === 'bin') {
+        return resolveBinFragment(node as PhpBin);
+    }
+    return resolveStringOrLookup(node);
+}
+
+/**
+ * Recursively resolves AST nodes into a normalized relative path string.
+ *
+ * @param {Node | null | undefined} node - AST node representing path expression.
+ * @returns {string} Resolved partial path string.
+ */
+function resolvePathFragment(node: Node | null | undefined): string {
+    if (!node) {
+        return '';
+    }
+    return resolveNodeKind(node);
+}
+
+/**
+ * Cleans leading, trailing, and duplicate slashes from a path string.
+ *
+ * @param {string} raw - Raw path string.
+ * @returns {string | null} Cleaned path or null.
+ */
+function cleanPathString(raw: string): string | null {
+    const cleaned = raw.replace(/^\/+|\/+$/g, '').replace(/\/+/g, '/');
+    return cleaned.length > 0 ? cleaned : null;
+}
+
+/**
+ * Normalizes an AST path value node into a clean relative directory path.
+ *
+ * @param {Node | null | undefined} node - AST node value.
+ * @returns {string | null} Clean relative path or null for explicit null values.
+ */
+export function normalizeRelativePath(node: Node | null | undefined): string | null {
+    if (!node || node.kind === 'nullkeyword') {
+        return null;
+    }
+    return cleanPathString(resolvePathFragment(node));
+}
+
+/**
+ * Safely resolves identifier name string from string or Identifier node.
+ *
+ * @param {string | Identifier | null | undefined} name - Target identifier.
+ * @returns {string} Extracted name.
+ */
+export function getNodeName(name: string | Identifier | null | undefined): string {
+    if (!name) {
+        return '';
+    }
+    return typeof name === 'string' ? name : name.name;
 }
