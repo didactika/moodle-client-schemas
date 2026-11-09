@@ -202,8 +202,9 @@ async function processEntry(entry: Dirent, currentDir: string, context: ScanCont
 }
 
 /**
- * Recursively scans directory and collects matching non-empty file paths.
- * Each directory is walked once by real path, so symlink cycles terminate.
+ * Recursively scans directory and collects matching non-empty file paths. The entries of a directory
+ * are processed in parallel. Each directory is walked once by real path, so symlink cycles terminate:
+ * claimDirectory checks and records a real path without awaiting in between.
  *
  * @param {string} currentDir - Current directory path.
  * @param {ScanContext} context - Scan state.
@@ -213,9 +214,7 @@ async function scanDirectory(currentDir: string, context: ScanContext): Promise<
         return;
     }
     const entries = await readDirectoryEntries(currentDir);
-    for (const entry of entries) {
-        await processEntry(entry, currentDir, context);
-    }
+    await Promise.all(entries.map((entry) => processEntry(entry, currentDir, context)));
 }
 
 /**
@@ -226,7 +225,8 @@ async function scanDirectory(currentDir: string, context: ScanContext): Promise<
  * @param {string} basePath - Base directory path to scan.
  * @param {string[]} pathPatterns - Array of path patterns.
  * @param {string[]} [ignoredDirs=DEFAULT_IGNORED_DIRS] - Directories to prune from search.
- * @returns {Promise<string[]>} List of discovered file paths.
+ * @returns {Promise<string[]>} Discovered file paths, sorted, so the order does not depend on the
+ * filesystem or on which directory finished first.
  */
 export async function findFiles(
     basePath: string,
@@ -241,7 +241,7 @@ export async function findFiles(
         collected: []
     };
     await scanDirectory(basePath, context);
-    return context.collected;
+    return context.collected.sort();
 }
 
 /**
