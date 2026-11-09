@@ -25,7 +25,7 @@ import { extractServices } from './extractor/service-extractor';
 import { assertNoSyntaxErrors } from './parser/ast-utils';
 import { resolveClass } from './resolver/class-resolver';
 import { clearVersionCache } from './resolver/version-resolver';
-import { clearComponentCache } from './resolver/component-resolver';
+import { clearComponentCache, resolverComponent, resolveServicesComponent } from './resolver/component-resolver';
 import { sanitizeDescription } from './utils/description-utils';
 import { cleanupPhpRuntime, validatePhpRuntime } from './adapter/php-runtime';
 import { extractBatchSignatures } from './adapter/batch-signature-extractor';
@@ -97,6 +97,7 @@ function assembleServiceSchema(
     const cleanDesc = sanitizeDescription(service.description);
     const schema: WebServiceSchema = {
         name: service.name,
+        ...(service.component ? { component: service.component } : {}),
         parameters: signature.parameters,
         returns: signature.returns
     };
@@ -498,18 +499,20 @@ function createUnreadableServiceError(filePath: string, unreadable: UnreadableSe
  * @param {string} filePath - Path to services.php file.
  * @param {string} moodlePath - Root path of Moodle repository.
  * @param {ServiceCollection} collection - Accumulated services and errors.
+ * @param {string} [component] - Component that declares the services of the file.
  * @returns {Promise<void>}
  */
 async function collectServicesFromFile(
     filePath: string,
     moodlePath: string,
-    collection: ServiceCollection
+    collection: ServiceCollection,
+    component?: string
 ): Promise<void> {
     try {
         const servicesAst = await getAst(filePath, moodlePath);
         assertNoSyntaxErrors(servicesAst);
         const { services, unreadable } = extractServices(servicesAst);
-        collection.services.push(...services);
+        collection.services.push(...services.map((service) => ({ ...service, component })));
         collection.unreadable.push(...unreadable.map((entry) => createUnreadableServiceError(filePath, entry)));
     } catch (err) {
         collection.errors.push(createServiceFileError(filePath, err));
@@ -525,8 +528,11 @@ async function collectServicesFromFile(
  */
 async function collectAllServices(serviceFiles: string[], moodlePath: string): Promise<ServiceCollection> {
     const collection: ServiceCollection = { services: [], errors: [], unreadable: [] };
+    // Without a registry the services keep no component; class resolution reports the real error.
+    const registry = await resolverComponent(moodlePath).catch(() => null);
     for (const file of serviceFiles) {
-        await collectServicesFromFile(file, moodlePath, collection);
+        const component = registry ? resolveServicesComponent(file, moodlePath, registry) : undefined;
+        await collectServicesFromFile(file, moodlePath, collection, component);
     }
     return collection;
 }

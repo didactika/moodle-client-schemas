@@ -20,18 +20,13 @@ import {
 const moodlePath = process.env.MOODLE_PATH ?? "./moodle";
 const outDir = process.env.OUT_DIR ?? "./generated";
 
-/** 'mod_assign_get_assignments' -> 'mod_assign' */
-function componentOf(name: string): string {
-    return name.split("_").slice(0, 2).join("_");
-}
-
 async function writeComponent(component: string, schemas: WebServiceSchema[]): Promise<void> {
     const root = join(outDir, component);
     const metadata: GeneratedServiceMetadata[] = [];
 
     for (const schema of schemas) {
         // 'mod/assign/get_assignments.webservice.d.ts' -> 'get_assignments.webservice.d.ts'
-        const file = resolveWebserviceFilePath(schema.name).split("/").pop()!;
+        const file = resolveWebserviceFilePath(schema.name, schema.component).split("/").pop()!;
         await mkdir(dirname(join(root, file)), { recursive: true });
         await writeFile(join(root, file), emitWebserviceCode(schema));
 
@@ -53,7 +48,9 @@ async function main() {
 
     const byComponent = new Map<string, WebServiceSchema[]>();
     for (const schema of schemas) {
-        const component = componentOf(schema.name);
+        // The component comes from where the service is declared, so 'tool_admin_presets' stays
+        // one folder (its name alone would suggest 'tool_admin').
+        const component = schema.component ?? "core";
         byComponent.set(component, [...(byComponent.get(component) ?? []), schema]);
     }
 

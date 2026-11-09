@@ -57,5 +57,18 @@ describe('Path Resolver & Naming Conventions', () => {
                 'custom/action.webservice.d.ts'
             );
         });
+
+        it('should name the folders after the declaring plugin, also when its name has underscores', () => {
+            expect(resolveWebserviceFilePath('tool_admin_presets_delete_preset', 'tool_admin_presets')).toBe(
+                'tool/admin_presets/delete_preset.webservice.d.ts'
+            );
+            expect(resolveWebserviceFilePath('core_course_get_courses', 'core')).toBe(
+                'core/course/get_courses.webservice.d.ts'
+            );
+            // A name that does not start with its component keeps the name-based folders.
+            expect(resolveWebserviceFilePath('moodle_user_get_users', 'core')).toBe(
+                'moodle/user/get_users.webservice.d.ts'
+            );
+        });
     });
 });

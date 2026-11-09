@@ -1,3 +1,4 @@
+import path from 'path';
 import { StrategyConfig, ComponentMapRegistry } from '../interfaces/component-resolver.interfaces';
 import { resolveVersion } from './version-resolver';
 import { isVersionGreaterOrEqual, isValidVersionString } from '../utils/version-utils';
@@ -210,4 +211,54 @@ export async function resolverComponent(moodlePath: string): Promise<ComponentMa
     });
     inFlightComponentMap.set(moodlePath, task);
     return task;
+}
+
+/**
+ * Writes a relative path the way it is relative to $CFG->dirroot: with forward slashes and without
+ * the public/ folder of Moodle 5.1+. Plugin types from lib/components.json carry public/, but
+ * subplugin types are declared relative to dirroot, which in 5.1+ already is public/.
+ *
+ * @param {string} relPath - Path relative to the Moodle root.
+ * @returns {string} Path relative to dirroot.
+ */
+function toDirrootPath(relPath: string): string {
+    return relPath.split(path.sep).join('/').replace(/\\/g, '/').replace(/^public\//, '');
+}
+
+/**
+ * Finds the plugin type whose directory is the given one.
+ *
+ * @param {Map<string, string>} plugintypes - Plugin type directories.
+ * @param {string} dir - Directory relative to the Moodle root.
+ * @returns {string | undefined} Plugin type, or undefined when no type lives there.
+ */
+function findPluginTypeOfDir(plugintypes: Map<string, string>, dir: string): string | undefined {
+    for (const [type, typeDir] of plugintypes) {
+        if (toDirrootPath(typeDir) === dir) {
+            return type;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Resolves the Frankenstyle component that declares the services of a db/services.php, the way
+ * Moodle names it from the file's location: `<type>_<name>` for a plugin folder, and 'core'
+ * for lib/db/services.php or any folder that is not a plugin.
+ *
+ * @example
+ * ```ts
+ * resolveServicesComponent('/var/www/moodle/admin/tool/admin_presets/db/services.php', '/var/www/moodle', registry);
+ * // 'tool_admin_presets'
+ * ```
+ *
+ * @param {string} servicesFile - Path of the db/services.php.
+ * @param {string} moodlePath - Root path of the Moodle repository.
+ * @param {ComponentMapRegistry} registry - Component registry of that Moodle.
+ * @returns {string} Component name.
+ */
+export function resolveServicesComponent(servicesFile: string, moodlePath: string, registry: ComponentMapRegistry): string {
+    const pluginDir = toDirrootPath(path.relative(moodlePath, path.dirname(path.dirname(servicesFile))));
+    const type = findPluginTypeOfDir(registry.plugintypes, path.posix.dirname(pluginDir));
+    return type ? `${type}_${path.posix.basename(pluginDir)}` : 'core';
 }

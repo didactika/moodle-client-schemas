@@ -73,7 +73,7 @@ server or installed Moodle site is needed: only the Moodle source code.
   - [`cleanPreviousWebserviceFiles(dir, isRoot?)`](#cleanpreviouswebservicefilesdir-isroot)
   - [`emitWebserviceCode(schema)`](#emitwebservicecodeschema)
   - [`emitBarrelCode(services, options?)`](#emitbarrelcodeservices-options)
-  - [`resolveWebserviceFilePath(name)`](#resolvewebservicefilepathname)
+  - [`resolveWebserviceFilePath(name, component?)`](#resolvewebservicefilepathname-component)
   - [`toFullPascalCase(name)`](#tofullpascalcasename)
   - [`hasRequiredParameters(schema)`](#hasrequiredparametersschema)
 - [Utilities](#utilities)
@@ -237,6 +237,8 @@ success.
 interface WebServiceSchema {
     /** Service name as declared in db/services.php, e.g. 'core_user_get_users' */
     name: string;
+    /** Component whose db/services.php declares it: '<type>_<name>' for a plugin, 'core' for lib/db/services.php */
+    component?: string;
     /** 'description' from db/services.php, whitespace-normalized */
     description?: string;
     /** Result of {method}_parameters() */
@@ -614,16 +616,21 @@ Returns the source of the barrel. Combine it with `emitWebserviceCode` when you 
 layout that `generateWebserviceFiles` does not produce, for example one file per
 component (see [examples/08-custom-output.ts](../examples/08-custom-output.ts)).
 
-### `resolveWebserviceFilePath(name)`
+### `resolveWebserviceFilePath(name, component?)`
 
 ```ts
 resolveWebserviceFilePath("core_course_get_courses"); // 'core/course/get_courses.webservice.d.ts'
 resolveWebserviceFilePath("tool_mobile_call");        // 'tool/mobile/call.webservice.d.ts'
 resolveWebserviceFilePath("local_sync");              // 'local/sync.webservice.d.ts'
 resolveWebserviceFilePath("ping");                    // 'ping.webservice.d.ts'
+resolveWebserviceFilePath("tool_admin_presets_delete_preset", "tool_admin_presets");
+// 'tool/admin_presets/delete_preset.webservice.d.ts'
 ```
 
-The first two `_`-separated segments become directories.
+With the `component` of the schema, a plugin's services go under `<type>/<name>/`, also when
+the plugin name has underscores. Without it, and for `core`, the first two `_`-separated
+segments of the name become directories, so `tool_admin_presets_delete_preset` would land in
+`tool/admin/`. `generateWebserviceFiles` passes `schema.component`.
 
 ### `toFullPascalCase(name)`
 

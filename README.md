@@ -293,6 +293,8 @@ The final structured contract for an extracted Moodle Web Service:
 export interface WebServiceSchema {
     /** Webservice function name (e.g. 'core_user_get_users') */
     name: string;
+    /** Component whose db/services.php declares it (e.g. 'tool_admin_presets', or 'core') */
+    component?: string;
     /** Human-readable description extracted from services.php or docblocks */
     description?: string;
     /** Parameter contract structure (maps to external_function_parameters) */

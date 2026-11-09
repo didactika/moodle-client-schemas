@@ -191,7 +191,7 @@ async function writeWebserviceFiles(
  * @returns {Promise<GeneratedServiceMetadata>} Metadata the barrel needs for the service
  */
 async function writeWebserviceFile(schema: WebServiceSchema, targetDir: string): Promise<GeneratedServiceMetadata> {
-    const relFilePath = resolveWebserviceFilePath(schema.name);
+    const relFilePath = resolveWebserviceFilePath(schema.name, schema.component);
     const dtsFilePath = path.join(targetDir, relFilePath);
     await fs.mkdir(path.dirname(dtsFilePath), { recursive: true });
     await fs.writeFile(dtsFilePath, emitWebserviceCode(schema), 'utf-8');

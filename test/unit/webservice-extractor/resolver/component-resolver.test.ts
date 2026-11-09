@@ -1,7 +1,8 @@
 import {
     determineStrategy,
     resolverComponent,
-    clearComponentCache
+    clearComponentCache,
+    resolveServicesComponent
 } from '../../../../src/webservice-extractor/resolver/component-resolver';
 import { StrategyConfig } from '../../../../src/webservice-extractor/interfaces/component-resolver.interfaces';
 import * as VersionResolver from '../../../../src/webservice-extractor/resolver/version-resolver';
@@ -10,6 +11,7 @@ import * as ClassResolver from '../../../../src/webservice-extractor/resolver/co
 import * as LegacyResolver from '../../../../src/webservice-extractor/resolver/component/legacy-moodlelib-resolver';
 import * as SubsystemResolver from '../../../../src/webservice-extractor/resolver/component/subsystem-resolver';
 import * as Scanner from '../../../../src/webservice-extractor/scanner/scanner';
+import path from 'path';
 
 jest.mock('../../../../src/webservice-extractor/resolver/version-resolver');
 jest.mock('../../../../src/webservice-extractor/resolver/component/json-component-resolver');
@@ -283,4 +285,24 @@ describe('Unit Test: component-resolver (Phase 1 & Phase 2 Orchestration & Versi
 
     });
 
+
+    describe('resolveServicesComponent', () => {
+        const root = path.resolve('/moodle');
+        const registry = {
+            subsystems: new Map<string, string>(),
+            // Moodle 5.1+: types from lib/components.json carry public/, subplugin types are relative to dirroot.
+            plugintypes: new Map([['mod', 'public/mod'], ['tool', 'public/admin/tool'], ['tiny', 'lib/editor/tiny/plugins']])
+        };
+        const services = (...dirs: string[]) => path.join(root, ...dirs, 'db', 'services.php');
+
+        it('names the plugin that owns a db/services.php after its type and folder', () => {
+            expect(resolveServicesComponent(services('public', 'mod', 'assign'), root, registry)).toBe('mod_assign');
+            expect(resolveServicesComponent(services('public', 'admin', 'tool', 'admin_presets'), root, registry)).toBe('tool_admin_presets');
+            expect(resolveServicesComponent(services('public', 'lib', 'editor', 'tiny', 'plugins', 'autosave'), root, registry)).toBe('tiny_autosave');
+        });
+
+        it('treats lib/db/services.php and folders that are not plugins as core', () => {
+            expect(resolveServicesComponent(services('public', 'lib'), root, registry)).toBe('core');
+        });
+    });
 });

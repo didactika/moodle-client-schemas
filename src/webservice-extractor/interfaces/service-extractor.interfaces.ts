@@ -8,6 +8,8 @@ export interface MoodleService {
     methodname: string;
     classpath?: string | null;
     description?: string | null;
+    /** Frankenstyle component whose db/services.php declares the service (e.g. 'tool_admin_presets') */
+    component?: string;
 }
 
 /**

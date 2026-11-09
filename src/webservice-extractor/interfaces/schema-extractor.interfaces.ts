@@ -48,6 +48,11 @@ export type InvalidMoodlePathReason = 'NOT_FOUND' | 'NOT_ROOT' | 'MULTIPLE' | 'N
 export interface WebServiceSchema {
     /** Web Service function name (e.g. 'core_user_get_users') */
     name: string;
+    /**
+     * Frankenstyle component whose db/services.php declares the service: `<type>_<name>` for a plugin
+     * (e.g. 'tool_admin_presets'), 'core' for lib/db/services.php
+     */
+    component?: string;
     /** Human-readable description extracted from services.php or docblocks */
     description?: string;
     /** Parameter structure schema (maps to external_function_parameters) */

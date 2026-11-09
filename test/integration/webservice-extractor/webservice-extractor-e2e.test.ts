@@ -43,6 +43,7 @@ describe('Integration E2E: extractWebservice (Live Pipeline with Mock Moodle Fix
         expect(schemas).toHaveLength(1);
         const service = schemas[0];
         expect(service.name).toBe('mod_sample_get_items');
+        expect(service.component).toBe('mod_sample');
         expect(service.description).toBe('Get sample items from fixture');
 
         const params = service.parameters as WebServiceObjectSchema;
@@ -423,6 +424,7 @@ class samplesource_remote_external extends \\core_external\\external_api {
             expect(schemas.map((s) => s.name).sort()).toEqual([
                 'mod_sample_get_items', 'samplesource_remote_get_label', 'samplesource_remote_get_status'
             ]);
+            expect(schemas.find((s) => s.name === 'samplesource_remote_get_label')?.component).toBe('samplesource_remote');
         });
     });
 
@@ -542,6 +544,11 @@ class get_colour extends external_api {
             expect(schemas.map((s) => s.name).sort()).toEqual([
                 'local_sample_get_label', 'mod_sample_get_items', 'theme_sample_get_colour'
             ]);
+            expect(Object.fromEntries(schemas.map((s) => [s.name, s.component]))).toEqual({
+                local_sample_get_label: 'local_sample',
+                mod_sample_get_items: 'mod_sample',
+                theme_sample_get_colour: 'theme_sample'
+            });
         });
     });
 
