@@ -24,6 +24,24 @@ class chaos_decoy_service {
 `;
         fs.writeFileSync(CHAOS_FILE, phpContent, 'utf-8');
 
+        // Moodle AJAX code often prints a JSON answer and dies; what it prints reaches the batch output.
+        fs.writeFileSync(path.join(MOCK_MOODLE, 'mod/sample/classes/external/json_dying_service.php'), `<?php
+class json_dying_service {
+    public static function execute_parameters() {
+        echo json_encode(['success' => true]) . "\\n" . "42\\n";
+        die();
+    }
+}
+`, 'utf-8');
+        fs.writeFileSync(path.join(MOCK_MOODLE, 'mod/sample/classes/external/json_answer_service.php'), `<?php
+class json_answer_service {
+    public static function execute_parameters() {
+        echo json_encode(['success' => true]);
+        die();
+    }
+}
+`, 'utf-8');
+
         // local_x_a uses local_x_helper without loading its file, so the JIT autoloader declares a stub
         // with that name; local_x_b then loads the real class, which PHP cannot redeclare.
         fs.mkdirSync(path.join(MOCK_MOODLE, 'local/x/classes/external'), { recursive: true });
@@ -96,6 +114,43 @@ class local_x_helper extends \\core_external\\external_api {
 
         // 3. Zero uncompleted items remain
         expect(result.uncompleted.length).toBe(0);
+    });
+
+    it('ignores output lines that are not results, such as JSON printed by a service before it dies', async () => {
+        const items: BatchServiceItem[] = [
+            {
+                serviceName: 'json_dying_service',
+                classFile: 'mod/sample/classes/external/json_dying_service.php',
+                classname: 'json_dying_service',
+                methodname: 'execute'
+            },
+            {
+                serviceName: 'healthy_after',
+                classFile: 'mod/sample/classes/external/sample_service_with_exporter.php',
+                classname: 'mod_sample\\external\\sample_service_with_exporter',
+                methodname: 'get_items'
+            }
+        ];
+
+        const result = await extractBatchSignatures(items, MOCK_MOODLE);
+
+        expect([...result.signatures.keys()]).toEqual(['healthy_after']);
+        expect([...result.errors.keys()]).toEqual(['json_dying_service']);
+        expect(result.errors.get('json_dying_service')?.code).toBe('INTROSPECTION_FAILED');
+    });
+
+    it('does not take JSON printed by a dying service as its signature in the isolated retry', async () => {
+        const items: BatchServiceItem[] = [{
+            serviceName: 'json_answer_service',
+            classFile: 'mod/sample/classes/external/json_answer_service.php',
+            classname: 'json_answer_service',
+            methodname: 'execute'
+        }];
+
+        const result = await extractBatchSignatures(items, MOCK_MOODLE);
+
+        expect(result.signatures.has('json_answer_service')).toBe(false);
+        expect(result.errors.get('json_answer_service')?.message).toContain('{"success":true}');
     });
 
     it('retries in isolation the service a crash is blamed on, since another service may have caused it', async () => {

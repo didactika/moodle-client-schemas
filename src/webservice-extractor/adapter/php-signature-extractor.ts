@@ -249,12 +249,53 @@ export function normalizeWebserviceSignature(raw: WebserviceSignature): Webservi
  * @throws {Error} If stdout contains invalid JSON.
  */
 export function parsePhpOutput(stdout: string): WebserviceSignature {
-    try {
-        const raw = JSON.parse(stdout.trim()) as WebserviceSignature;
-        return normalizeWebserviceSignature(raw);
-    } catch {
+    const raw = parseJsonOutput(stdout);
+    if (!isSignatureShape(raw)) {
         throw new Error(`Failed to parse PHP adapter JSON output: ${stdout}`);
     }
+    return normalizeWebserviceSignature(raw);
+}
+
+/**
+ * Parses PHP stdout as JSON.
+ *
+ * @param {string} stdout - Raw stdout.
+ * @returns {unknown} Parsed value, or undefined when stdout is not JSON.
+ */
+function parseJsonOutput(stdout: string): unknown {
+    try {
+        return JSON.parse(stdout.trim());
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * Checks whether a value is a non-null object.
+ *
+ * @param {unknown} value - Parsed value.
+ * @returns {boolean} True for objects and arrays.
+ */
+function isObjectValue(value: unknown): value is object {
+    return typeof value === 'object' && value !== null;
+}
+
+/**
+ * Checks whether parsed PHP output has the shape of a signature, which the PHP adapter always
+ * writes with both keys. Other JSON, such as `{"success":true}` printed by Moodle code before
+ * die(), is not a signature.
+ *
+ * @example
+ * ```ts
+ * isSignatureShape({ parameters: null, returns: null }); // true
+ * isSignatureShape({ success: true });                   // false
+ * ```
+ *
+ * @param {unknown} value - Parsed value.
+ * @returns {boolean} True if it has parameters and returns.
+ */
+export function isSignatureShape(value: unknown): value is WebserviceSignature {
+    return isObjectValue(value) && 'parameters' in value && 'returns' in value;
 }
 
 /**

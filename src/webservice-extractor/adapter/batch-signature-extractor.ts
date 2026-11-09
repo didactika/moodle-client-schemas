@@ -11,7 +11,12 @@ import {
 import { BatchExtractionOptions } from '../interfaces/runtime.interfaces';
 import { SignatureExtractionPayload } from '../interfaces/signature.interfaces';
 import { getPhpBinary } from './php-runtime';
-import { normalizeWebserviceSignature, extractWebserviceSignature, buildPhpEnv } from './php-signature-extractor';
+import {
+    normalizeWebserviceSignature,
+    extractWebserviceSignature,
+    buildPhpEnv,
+    isSignatureShape
+} from './php-signature-extractor';
 import { resolveAdapterScript } from './script-locator';
 import { runWithConcurrency, normalizeConcurrency } from '../utils/concurrency';
 import { resolveErrorCode } from '../utils/error-code-utils';
@@ -28,21 +33,83 @@ export function getBatchCliExecutorPath(): string {
 }
 
 /**
- * Safely parses a single NDJSON line emitted by the PHP batch runner.
+ * Safely parses a single stdout line as JSON.
  *
  * @param {string} line - Single stdout line text.
- * @returns {BatchStreamItem | null} Parsed item or null.
+ * @returns {unknown} Parsed value, or null for blank or non-JSON lines.
  */
-function parseStreamLine(line: string): BatchStreamItem | null {
+function parseJsonLine(line: string): unknown {
     const trimmed = line.trim();
     if (!trimmed) {
         return null;
     }
     try {
-        return JSON.parse(trimmed) as BatchStreamItem;
+        return JSON.parse(trimmed);
     } catch {
         return null;
     }
+}
+
+/**
+ * Checks whether a parsed value is a non-null object.
+ *
+ * @param {unknown} value - Parsed value.
+ * @returns {boolean} True for objects and arrays.
+ */
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+/**
+ * Checks whether a parsed line names a service.
+ *
+ * @param {unknown} value - Parsed value.
+ * @returns {boolean} True if it is an object with a string serviceName.
+ */
+function hasServiceName(value: unknown): value is Record<string, unknown> {
+    return isRecord(value) && typeof value.serviceName === 'string';
+}
+
+/**
+ * Checks the success shape: `success: true` with a signature.
+ *
+ * @param {Record<string, unknown>} value - Parsed line.
+ * @returns {boolean} True for a success item.
+ */
+function isSuccessShape(value: Record<string, unknown>): boolean {
+    return value.success === true && isSignatureShape(value.signature);
+}
+
+/**
+ * Checks the failure shape: `success: false` with an error message.
+ *
+ * @param {Record<string, unknown>} value - Parsed line.
+ * @returns {boolean} True for a failure item.
+ */
+function isFailureShape(value: Record<string, unknown>): boolean {
+    return value.success === false && typeof value.error === 'string';
+}
+
+/**
+ * Checks whether a parsed line is a result of the batch runner, so output that Moodle code printed
+ * (a number, or JSON such as `{"success":true}` from code that answers AJAX and dies) is ignored.
+ *
+ * @param {unknown} value - Parsed value.
+ * @returns {boolean} True for a success or failure item.
+ */
+function isStreamItem(value: unknown): value is BatchStreamItem {
+    return hasServiceName(value) && (isSuccessShape(value) || isFailureShape(value));
+}
+
+/**
+ * Safely parses a single NDJSON line emitted by the PHP batch runner.
+ *
+ * @param {string} line - Single stdout line text.
+ * @returns {BatchStreamItem | null} Parsed item, or null for lines that are not results.
+ */
+function parseStreamLine(line: string): BatchStreamItem | null {
+    const parsed = parseJsonLine(line);
+    return isStreamItem(parsed) ? parsed : null;
 }
 
 /**

@@ -83,6 +83,10 @@ describe('Unit Test: PHP Signature Extractor Bridge (Phase 3)', () => {
             );
         });
 
+        it.each(['{"success":true}', '42', 'null', '[]'])('should throw for JSON that is not a signature: %s', (stdout) => {
+            expect(() => parsePhpOutput(stdout)).toThrow(/Failed to parse PHP adapter JSON output/);
+        });
+
     });
 
     describe('extractWebserviceSignature with Mocked execFile', () => {
