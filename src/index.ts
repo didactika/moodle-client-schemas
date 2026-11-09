@@ -1,6 +1,6 @@
 export { extractWebservice, ExtractWebserviceOptions } from './webservice-extractor';
 export { sanitizeDescription } from './webservice-extractor/utils/description-utils';
-export { resolvePrimitiveType, PrimitiveType } from './webservice-extractor/utils/type-utils';
+export { resolvePrimitiveType } from './webservice-extractor/utils/type-utils';
 export {
     WebServiceSchema,
     WebServiceExtractionError,
@@ -17,14 +17,14 @@ export {
     WebServiceArraySchema,
     WebServiceValueSchema,
     WebServiceBaseSchema,
-    WebServiceSchemaKind
+    WebServiceSchemaKind,
+    PrimitiveType
 } from './webservice-extractor/interfaces/signature.interfaces';
 
 // Code emission & generation
 export {
     generateWebserviceFiles,
-    cleanPreviousWebserviceFiles,
-    GenerateWebserviceFilesOptions
+    cleanPreviousWebserviceFiles
 } from './generator/generator-pipeline';
 export {
     emitWebserviceCode,
@@ -35,13 +35,17 @@ export {
     resolveWebserviceFilePath,
     toFullPascalCase
 } from './generator/resolver/path-resolver';
-export type { GeneratedServiceMetadata, BarrelEmitterOptions } from './generator/interfaces/generator.interfaces';
+export type {
+    GeneratedServiceMetadata,
+    BarrelEmitterOptions,
+    GenerateWebserviceFilesOptions,
+    MoodleGeneratorErrorCode,
+    MoodleGeneratorErrorOptions
+} from './generator/interfaces/generator.interfaces';
 
 // Generator errors
 export {
     MoodleGeneratorError,
-    MoodleGeneratorErrorCode,
-    MoodleGeneratorErrorOptions,
     formatError,
     mapExtractionErrorToGeneratorError
 } from './generator/errors/generator-error';

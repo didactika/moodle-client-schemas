@@ -7,11 +7,9 @@ import { emitBarrelCode } from './emitter/barrel-emitter';
 import {
     WebServiceSchema,
     GeneratedServiceMetadata,
-    BarrelEmitterOptions
+    GenerateWebserviceFilesOptions
 } from './interfaces/generator.interfaces';
 import { MoodleGeneratorError } from './errors/generator-error';
-
-export type GenerateWebserviceFilesOptions = BarrelEmitterOptions;
 
 const GENERATED_SUFFIXES = [
     '.webservice.d.ts',

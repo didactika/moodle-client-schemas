@@ -1,4 +1,8 @@
-import { ComponentStrategyType } from '../types/component-resolver.types';
+/**
+ * Where a Moodle version declares its plugin types: lib/components.json (json, 3.8+),
+ * lib/classes/component.php (ast, 2.6 - 3.7) or lib/moodlelib.php (trimmed-ast, 2.0 - 2.5).
+ */
+export type ComponentStrategyType = 'json' | 'ast' | 'trimmed-ast';
 
 /**
  * Configuration options and metadata for a specific component resolution strategy.

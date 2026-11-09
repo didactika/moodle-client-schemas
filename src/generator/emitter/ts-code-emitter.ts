@@ -6,16 +6,11 @@ import {
     WebServiceReturnSchema,
     WebServiceValueSchema,
     WebServiceObjectSchema,
-    WebServiceArraySchema
+    WebServiceArraySchema,
+    NodeShape
 } from '../interfaces/generator.interfaces';
 
 const INDENT = '    ';
-
-/**
- * Structural shape of a schema node. `kind` is optional in the schema types, so the shape is also
- * read from the node itself: `keys` for objects, `content` for arrays and `type` for values.
- */
-type NodeShape = 'object' | 'array' | 'value' | 'unknown';
 
 /**
  * Formats the lines of a JSDoc comment as a single-line or a multi-line block.

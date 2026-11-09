@@ -1,5 +1,7 @@
-import { PrimitiveType } from '../utils/type-utils';
-export { PrimitiveType };
+/**
+ * Primitive scalar data type classification corresponding to JavaScript/JSON primitives.
+ */
+export type PrimitiveType = 'string' | 'number' | 'boolean';
 
 /**
  * Structural schema node kind classification.

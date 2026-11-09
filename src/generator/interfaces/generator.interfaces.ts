@@ -1,4 +1,4 @@
-import { WebServiceSchema } from '../../webservice-extractor/interfaces/schema-extractor.interfaces';
+import { WebServiceSchema, WebServiceExtractionError } from '../../webservice-extractor/interfaces/schema-extractor.interfaces';
 import {
     WebServiceParametersSchema,
     WebServiceReturnSchema,
@@ -61,3 +61,60 @@ export interface BarrelEmitterOptions {
      */
     augmentClient?: boolean;
 }
+
+/**
+ * Options of generateWebserviceFiles.
+ */
+export type GenerateWebserviceFilesOptions = BarrelEmitterOptions;
+
+/**
+ * Structural shape of a schema node. `kind` is optional in the schema types, so the shape is also
+ * read from the node itself: `keys` for objects, `content` for arrays and `type` for values.
+ */
+export type NodeShape = 'object' | 'array' | 'value' | 'unknown';
+
+/**
+ * Standardized error codes for Moodle web service schema generation.
+ */
+export type MoodleGeneratorErrorCode =
+    | 'ERR_PHP_NOT_FOUND'
+    | 'ERR_PHP_VERSION_UNSUPPORTED'
+    | 'ERR_GIT_NOT_FOUND'
+    | 'ERR_NETWORK_DISCONNECTED'
+    | 'ERR_ARCHIVE_EXTRACTION_FAILED'
+    | 'ERR_CONFIG_INVALID_JSON'
+    | 'ERR_CONFIG_MISSING_OUTDIR_LOCAL'
+    | 'ERR_CONFIG_FILE_NOT_FOUND'
+    | 'ERR_MOODLE_VERSION_UNSUPPORTED'
+    | 'ERR_MOODLE_PATH_NOT_FOUND'
+    | 'ERR_MOODLE_PATH_NOT_ROOT'
+    | 'ERR_MOODLE_PATH_MULTIPLE_INSTANCES'
+    | 'ERR_MOODLE_PATH_PERMISSION_DENIED'
+    | 'ERR_NO_SERVICES_FOUND'
+    | 'ERR_SERVICE_NOT_FOUND'
+    | 'ERR_CLASS_NOT_FOUND'
+    | 'ERR_INTROSPECTION_FAILED'
+    | 'ERR_WRITE_PERMISSION_DENIED';
+
+/**
+ * Options of a MoodleGeneratorError.
+ */
+export interface MoodleGeneratorErrorOptions {
+    code: MoodleGeneratorErrorCode;
+    title: string;
+    details: string;
+    action: string;
+    cause?: unknown;
+}
+
+/**
+ * Extraction error fields the mapping reads.
+ */
+export type MappableExtractionError = Pick<WebServiceExtractionError, 'message' | 'serviceName' | 'classname' | 'reason'> & {
+    code?: string;
+};
+
+/**
+ * Builds the generator error options of one extraction error code.
+ */
+export type ErrorOptionsBuilder = (err: MappableExtractionError, moodlePath?: string) => MoodleGeneratorErrorOptions;

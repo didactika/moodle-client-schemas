@@ -12,11 +12,8 @@ import {
     Block,
     ExpressionStatement
 } from 'php-parser';
-import { TrackedArrayState } from '../interfaces/ast/array-variable.interfaces';
+import { TrackedArrayState, StatementHandler, AssignHandler } from '../interfaces/ast/array-variable.interfaces';
 import { extractEntryKey } from './ast-utils';
-
-type StatementHandler = (node: Node, state: TrackedArrayState) => void;
-type AssignHandler = (assign: Assign, state: TrackedArrayState) => void;
 
 const MERGE_FUNCTIONS = new Set(['array_merge', 'array_replace']);
 

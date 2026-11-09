@@ -1,7 +1,4 @@
-/**
- * Primitive scalar data type classification corresponding to JavaScript/JSON primitives.
- */
-export type PrimitiveType = 'string' | 'number' | 'boolean';
+import { PrimitiveType } from '../interfaces/signature.interfaces';
 
 /**
  * Known numeric Moodle parameter type identifiers.

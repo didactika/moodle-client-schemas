@@ -1,6 +1,7 @@
 import { getAst } from '../cache/ast-manager';
 import { isProgram } from '../parser/ast-utils';
 import { ExpressionStatement, Assign, Variable, String as PhpString, Node } from 'php-parser';
+import { DirectVersionResult } from '../interfaces/version.interfaces';
 
 /**
  * Checks whether an AST node is a variable node.
@@ -160,11 +161,6 @@ async function findReleaseInCandidates(candidates: string[], moodlePath: string)
     return null;
 }
 
-interface DirectResult {
-    found: boolean;
-    release: string | null;
-}
-
 const versionCache = new Map<string, string>();
 
 /**
@@ -185,9 +181,9 @@ export function clearVersionCache(moodlePath?: string): void {
  *
  * @param {string} relPath - Relative file path.
  * @param {string} moodlePath - Root path of Moodle repository.
- * @returns {Promise<DirectResult>} Result object.
+ * @returns {Promise<DirectVersionResult>} Result object.
  */
-async function tryFileDirect(relPath: string, moodlePath: string): Promise<DirectResult> {
+async function tryFileDirect(relPath: string, moodlePath: string): Promise<DirectVersionResult> {
     try {
         const ast = await getAst(relPath, moodlePath);
         return { found: true, release: extractReleaseString(ast) };
@@ -200,9 +196,9 @@ async function tryFileDirect(relPath: string, moodlePath: string): Promise<Direc
  * Attempts to load version.php directly from root (Moodle < 5) or public directory (Moodle >= 5).
  *
  * @param {string} moodlePath - Root path of Moodle repository.
- * @returns {Promise<DirectResult>} Result object.
+ * @returns {Promise<DirectVersionResult>} Result object.
  */
-async function tryDirectVersion(moodlePath: string): Promise<DirectResult> {
+async function tryDirectVersion(moodlePath: string): Promise<DirectVersionResult> {
     const rootResult = await tryFileDirect('version.php', moodlePath);
     if (rootResult.found) {
         return rootResult;

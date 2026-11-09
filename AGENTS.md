@@ -145,7 +145,8 @@ src/
     │   ├── scanner.interfaces.ts
     │   ├── schema-extractor.interfaces.ts
     │   ├── service-extractor.interfaces.ts
-    │   └── signature.interfaces.ts
+    │   ├── signature.interfaces.ts
+    │   └── version.interfaces.ts
     ├── parser/
     │   ├── array-variable-collector.ts Statically replays $functions assignments (=, +=, merge, unset, if)
     │   ├── ast-parser.ts         PHP AST parser using php-parser
@@ -162,8 +163,6 @@ src/
     │       └── subsystem-resolver.ts
     ├── scanner/
     │   └── scanner.ts            Symlink-aware recursive finder for **/db/services.php
-    ├── types/
-    │   └── component-resolver.types.ts
     └── utils/
         ├── concurrency.ts        Bounded concurrency helper (replaces p-limit)
         ├── console-progress.ts   Terminal progress reporting helpers

@@ -1,16 +1,9 @@
 import { execFile } from 'child_process';
 import { WebServiceExtractionError } from '../interfaces/schema-extractor.interfaces';
+import { PhpValidationResult } from '../interfaces/runtime.interfaces';
 
 let customPhpBinary: string | null = null;
 let cachedSystemPhpBinary: string | null = null;
-
-export interface PhpValidationResult {
-    valid: boolean;
-    error?: WebServiceExtractionError;
-    binaryPath?: string;
-    /** Detected PHP version encoded as major * 100 + minor (e.g. 804 for PHP 8.4). */
-    version?: number;
-}
 
 /**
  * Parses major and minor version numbers from php -v stdout.

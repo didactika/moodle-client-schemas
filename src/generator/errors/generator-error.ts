@@ -1,38 +1,10 @@
+import { InvalidMoodlePathReason } from '../../webservice-extractor/interfaces/schema-extractor.interfaces';
 import {
-    WebServiceExtractionError,
-    InvalidMoodlePathReason
-} from '../../webservice-extractor/interfaces/schema-extractor.interfaces';
-
-/**
- * Standardized error codes for Moodle web service schema generation.
- */
-export type MoodleGeneratorErrorCode =
-    | 'ERR_PHP_NOT_FOUND'
-    | 'ERR_PHP_VERSION_UNSUPPORTED'
-    | 'ERR_GIT_NOT_FOUND'
-    | 'ERR_NETWORK_DISCONNECTED'
-    | 'ERR_ARCHIVE_EXTRACTION_FAILED'
-    | 'ERR_CONFIG_INVALID_JSON'
-    | 'ERR_CONFIG_MISSING_OUTDIR_LOCAL'
-    | 'ERR_CONFIG_FILE_NOT_FOUND'
-    | 'ERR_MOODLE_VERSION_UNSUPPORTED'
-    | 'ERR_MOODLE_PATH_NOT_FOUND'
-    | 'ERR_MOODLE_PATH_NOT_ROOT'
-    | 'ERR_MOODLE_PATH_MULTIPLE_INSTANCES'
-    | 'ERR_MOODLE_PATH_PERMISSION_DENIED'
-    | 'ERR_NO_SERVICES_FOUND'
-    | 'ERR_SERVICE_NOT_FOUND'
-    | 'ERR_CLASS_NOT_FOUND'
-    | 'ERR_INTROSPECTION_FAILED'
-    | 'ERR_WRITE_PERMISSION_DENIED';
-
-export interface MoodleGeneratorErrorOptions {
-    code: MoodleGeneratorErrorCode;
-    title: string;
-    details: string;
-    action: string;
-    cause?: unknown;
-}
+    MoodleGeneratorErrorCode,
+    MoodleGeneratorErrorOptions,
+    MappableExtractionError,
+    ErrorOptionsBuilder
+} from '../interfaces/generator.interfaces';
 
 /**
  * Controlled typed error class for all schema generation failures.
@@ -93,15 +65,6 @@ export function formatError(error: unknown): string {
         `Action:  Verify your configuration and system environment.`
     );
 }
-
-/**
- * Extraction error fields the mapping reads.
- */
-type MappableExtractionError = Pick<WebServiceExtractionError, 'message' | 'serviceName' | 'classname' | 'reason'> & {
-    code?: string;
-};
-
-type ErrorOptionsBuilder = (err: MappableExtractionError, moodlePath?: string) => MoodleGeneratorErrorOptions;
 
 /**
  * Generator error for each reason of an INVALID_MOODLE_PATH error.
