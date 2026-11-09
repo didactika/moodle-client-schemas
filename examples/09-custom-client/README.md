@@ -81,8 +81,12 @@ declare module "../my-client" {                                    // (b) only w
 | a function for every service name **at runtime** | the barrel adds types, not code | compiles, then `TypeError: moodle.x is not a function` |
 
 `my-client.ts` covers the last row with a `Proxy`. Any property the class does not define
-becomes `(params, method) => this.call(name, params, method)`, so every generated service
-works without generated runtime code.
+and that is named like a web service (lowercase words joined by underscores) becomes
+`(params, method) => this.call(name, params, method)`, so every generated service works
+without generated runtime code. Other names stay undefined: `await` looks up `then` and
+`JSON.stringify` looks up `toJSON`, and turning those into web service calls would make
+`await createClient()` hang and send requests nobody asked for. Booleans are sent as `1`/`0`,
+because Moodle rejects `true`/`false` for `PARAM_BOOL`.
 
 ### 4. `usage.ts` gets typed calls
 
