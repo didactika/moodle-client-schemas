@@ -74,6 +74,16 @@ export type GenerateWebserviceFilesOptions = BarrelEmitterOptions;
 export type NodeShape = 'object' | 'array' | 'value' | 'unknown';
 
 /**
+ * Tells whether a property may be missing: parameters and returned fields follow different rules.
+ */
+export type OptionalRule = (child: WebServiceReturnSchema) => boolean;
+
+/**
+ * Renders a schema node of one shape as a TypeScript type.
+ */
+export type NodeRenderer = (schema: WebServiceReturnSchema, indentLevel: number, isOptional: OptionalRule) => string;
+
+/**
  * Standardized error codes for Moodle web service schema generation.
  */
 export type MoodleGeneratorErrorCode =

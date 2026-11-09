@@ -462,7 +462,9 @@ Mapping rules:
 | Schema | TypeScript |
 | --- | --- |
 | `required: 1` | required property |
-| `required: 0` or `2` | optional property (`?`) |
+| `required: 0` or `2`, in `Params` | optional property (`?`): the caller may omit it |
+| `required: 0` value, in `Returns` | required property: Moodle fills a missing one with its `default` |
+| `required: 2`, or `required: 0` object or array, in `Returns` | optional property (`?`): Moodle leaves a missing one out |
 | `allownull: true` | `\| null` added to the type |
 | `primitiveType` | `string`, `number` or `boolean` |
 | array node | `T[]`, or `Array<...>` when the element type is an object or a union |

@@ -168,6 +168,25 @@ describe('TypeScript Code Emitter', () => {
         expect(code).toMatch(/export type LocalXListReturns = Array<\{\n {4}name: string;\n\}>;/);
     });
 
+    it('should mark returned VALUE_DEFAULT values as always present, as Moodle fills in their default', () => {
+        const code = emitWebserviceCode({
+            name: 'local_x_status',
+            parameters: { keys: { limit: { kind: 'value', type: 'int', required: 0, default: 10 } } },
+            returns: {
+                kind: 'object',
+                keys: {
+                    state: { kind: 'value', type: 'alpha', required: 0, default: 'ok' },
+                    note: { kind: 'value', type: 'text', required: 2 },
+                    extra: { kind: 'object', required: 0, keys: { id: { kind: 'value', type: 'int', required: 1 } } }
+                }
+            }
+        } as never);
+        expect(code).toContain('    limit?: number;');
+        expect(code).toContain('    state: string;');
+        expect(code).toContain('    note?: string;');
+        expect(code).toContain('    extra?: {');
+    });
+
     it('should map value types without primitiveType like the extractor does (localisedfloat is a string)', () => {
         const code = emitWebserviceCode({
             name: 'local_x_price',

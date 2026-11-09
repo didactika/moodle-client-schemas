@@ -7,7 +7,9 @@ import {
     WebServiceValueSchema,
     WebServiceObjectSchema,
     WebServiceArraySchema,
-    NodeShape
+    NodeShape,
+    NodeRenderer,
+    OptionalRule
 } from '../interfaces/generator.interfaces';
 
 const INDENT = '    ';
@@ -111,10 +113,11 @@ function isCompoundType(typeStr: string): boolean {
  *
  * @param {WebServiceReturnSchema} schema - Array node.
  * @param {number} indentLevel - Indentation level of the node.
+ * @param {OptionalRule} isOptional - Which properties may be missing.
  * @returns {string} TypeScript array type.
  */
-function renderArrayNode(schema: WebServiceReturnSchema, indentLevel: number): string {
-    const inner = renderTypeNode((schema as WebServiceArraySchema).content, indentLevel);
+function renderArrayNode(schema: WebServiceReturnSchema, indentLevel: number, isOptional: OptionalRule): string {
+    const inner = renderTypeNode((schema as WebServiceArraySchema).content, indentLevel, isOptional);
     return isCompoundType(inner) ? `Array<${inner}>` : `${inner}[]`;
 }
 
@@ -124,12 +127,13 @@ function renderArrayNode(schema: WebServiceReturnSchema, indentLevel: number): s
  * @param {string} name - Property name.
  * @param {WebServiceReturnSchema} child - Property schema.
  * @param {number} indentLevel - Indentation level of the property.
+ * @param {OptionalRule} isOptional - Which properties may be missing.
  * @returns {string} Property declaration.
  */
-function renderProperty(name: string, child: WebServiceReturnSchema, indentLevel: number): string {
+function renderProperty(name: string, child: WebServiceReturnSchema, indentLevel: number, isOptional: OptionalRule): string {
     const indent = INDENT.repeat(indentLevel);
-    const optMark = child.required === 1 ? '' : '?';
-    const rendered = renderTypeNode(child, indentLevel + 1);
+    const optMark = isOptional(child) ? '?' : '';
+    const rendered = renderTypeNode(child, indentLevel + 1, isOptional);
     return `${formatJsDoc(child.description, indent)}${indent}${formatPropertyName(name)}${optMark}: ${rendered};`;
 }
 
@@ -138,11 +142,16 @@ function renderProperty(name: string, child: WebServiceReturnSchema, indentLevel
  *
  * @param {Record<string, WebServiceReturnSchema> | undefined} keys - Object properties.
  * @param {number} indentLevel - Indentation level of the properties.
+ * @param {OptionalRule} isOptional - Which properties may be missing.
  * @returns {string} Property declarations, or an empty string without properties.
  */
-function renderProperties(keys: Record<string, WebServiceReturnSchema> | undefined, indentLevel: number): string {
+function renderProperties(
+    keys: Record<string, WebServiceReturnSchema> | undefined,
+    indentLevel: number,
+    isOptional: OptionalRule
+): string {
     return Object.entries(keys ?? {})
-        .map(([name, child]) => renderProperty(name, child, indentLevel))
+        .map(([name, child]) => renderProperty(name, child, indentLevel, isOptional))
         .join('\n');
 }
 
@@ -151,14 +160,15 @@ function renderProperties(keys: Record<string, WebServiceReturnSchema> | undefin
  *
  * @param {WebServiceReturnSchema} schema - Object node.
  * @param {number} indentLevel - Indentation level of its properties.
+ * @param {OptionalRule} isOptional - Which properties may be missing.
  * @returns {string} Type literal, or Record<string, unknown> without properties.
  */
-function renderObjectNode(schema: WebServiceReturnSchema, indentLevel: number): string {
-    const props = renderProperties((schema as WebServiceObjectSchema).keys, indentLevel);
+function renderObjectNode(schema: WebServiceReturnSchema, indentLevel: number, isOptional: OptionalRule): string {
+    const props = renderProperties((schema as WebServiceObjectSchema).keys, indentLevel, isOptional);
     return props ? `{\n${props}\n${INDENT.repeat(Math.max(0, indentLevel - 1))}}` : 'Record<string, unknown>';
 }
 
-const NODE_RENDERERS: Record<NodeShape, (schema: WebServiceReturnSchema, indentLevel: number) => string> = {
+const NODE_RENDERERS: Record<NodeShape, NodeRenderer> = {
     object: renderObjectNode,
     array: renderArrayNode,
     value: renderValueNode,
@@ -170,12 +180,41 @@ const NODE_RENDERERS: Record<NodeShape, (schema: WebServiceReturnSchema, indentL
  *
  * @param {WebServiceReturnSchema} schema - Schema node.
  * @param {number} indentLevel - Indentation level of the node's properties.
+ * @param {OptionalRule} isOptional - Which properties may be missing.
  * @returns {string} TypeScript type.
  */
-function renderTypeNode(schema: WebServiceReturnSchema, indentLevel: number): string {
-    const typeStr = NODE_RENDERERS[shapeOf(schema)](schema, indentLevel);
+function renderTypeNode(schema: WebServiceReturnSchema, indentLevel: number, isOptional: OptionalRule): string {
+    const typeStr = NODE_RENDERERS[shapeOf(schema)](schema, indentLevel, isOptional);
     return schema.allownull ? `${typeStr} | null` : typeStr;
 }
+
+/**
+ * A parameter the caller may omit: anything but VALUE_REQUIRED (Moodle fills VALUE_DEFAULT in).
+ *
+ * @param {WebServiceReturnSchema} child - Parameter schema.
+ * @returns {boolean} True if optional.
+ */
+const isOptionalParameter: OptionalRule = (child) => child.required !== 1;
+
+/**
+ * Checks whether Moodle always includes a returned field. Moodle cleans every response: a missing
+ * VALUE_REQUIRED field is an error, and a missing VALUE_DEFAULT value is filled with its default.
+ * A missing VALUE_DEFAULT structure, like a VALUE_OPTIONAL field, is left out.
+ *
+ * @param {WebServiceReturnSchema} child - Returned field schema.
+ * @returns {boolean} True if always present.
+ */
+function isAlwaysReturned(child: WebServiceReturnSchema): boolean {
+    return child.required === 1 || (child.required === 0 && shapeOf(child) === 'value');
+}
+
+/**
+ * A returned field that may be missing from the response.
+ *
+ * @param {WebServiceReturnSchema} child - Returned field schema.
+ * @returns {boolean} True if optional.
+ */
+const isOptionalReturn: OptionalRule = (child) => !isAlwaysReturned(child);
 
 /**
  * Checks whether a parameters schema has at least one required field.
@@ -191,10 +230,15 @@ export function hasRequiredParameters(schema: WebServiceSchema): boolean {
  *
  * @param {string} name - Interface name.
  * @param {Record<string, WebServiceReturnSchema> | undefined} keys - Interface properties.
+ * @param {OptionalRule} isOptional - Which properties may be missing.
  * @returns {string} Interface declaration.
  */
-function emitInterface(name: string, keys: Record<string, WebServiceReturnSchema> | undefined): string {
-    const body = renderProperties(keys, 1);
+function emitInterface(
+    name: string,
+    keys: Record<string, WebServiceReturnSchema> | undefined,
+    isOptional: OptionalRule
+): string {
+    const body = renderProperties(keys, 1, isOptional);
     return body ? `export interface ${name} {\n${body}\n}` : `export interface ${name} {}`;
 }
 
@@ -221,9 +265,9 @@ function emitReturnsType(returns: WebServiceReturnSchema | null | undefined, nam
         return `export type ${name} = unknown;`;
     }
     if (isInterfaceReturn(returns)) {
-        return emitInterface(name, (returns as WebServiceObjectSchema).keys);
+        return emitInterface(name, (returns as WebServiceObjectSchema).keys, isOptionalReturn);
     }
-    return `export type ${name} = ${renderTypeNode(returns, 1)};`;
+    return `export type ${name} = ${renderTypeNode(returns, 1, isOptionalReturn)};`;
 }
 
 /**
@@ -235,7 +279,7 @@ function emitReturnsType(returns: WebServiceReturnSchema | null | undefined, nam
 export function emitWebserviceCode(schema: WebServiceSchema): string {
     const pascalName = toFullPascalCase(schema.name);
     const returnsName = `${pascalName}Returns`;
-    const paramsInterface = emitInterface(`${pascalName}Params`, schema.parameters?.keys);
+    const paramsInterface = emitInterface(`${pascalName}Params`, schema.parameters?.keys, isOptionalParameter);
     const returnsDeclaration = formatJsDoc(schema.returns?.description, '') + emitReturnsType(schema.returns, returnsName);
     const aliases = [
         `export type ${pascalName}Return = ${pascalName}Returns;`,
