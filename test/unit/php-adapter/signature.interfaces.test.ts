@@ -22,7 +22,7 @@ describe('Unit Test: TypeScript Signature Interfaces (Phase 1)', () => {
         };
 
         const paramsNode: ObjectSchemaNode = {
-            kind: 'parameters',
+            kind: 'object',
             desc: 'Parameters for get_users',
             required: 1,
             keys: {
@@ -84,7 +84,7 @@ describe('Unit Test: TypeScript Signature Interfaces (Phase 1)', () => {
         };
 
         const params: WebServiceParametersSchema = {
-            kind: 'parameters',
+            kind: 'object',
             keys: {
                 courseid: idValue
             }

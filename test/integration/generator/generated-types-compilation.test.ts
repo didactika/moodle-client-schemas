@@ -11,7 +11,7 @@ const SCHEMAS: WebServiceSchema[] = [
         name: 'core_course_get_courses',
         description: 'Get courses',
         parameters: {
-            kind: 'parameters',
+            kind: 'object',
             keys: {
                 ids: { kind: 'array', required: 0, content: { kind: 'value', type: 'int', primitiveType: 'number' } }
             }

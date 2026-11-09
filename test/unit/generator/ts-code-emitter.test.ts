@@ -6,7 +6,7 @@ describe('TypeScript Code Emitter', () => {
             name: 'core_course_get_courses',
             description: 'Return course details',
             parameters: {
-                kind: 'parameters' as const,
+                kind: 'object' as const,
                 description: 'parameters',
                 keys: {
                     options: {
@@ -90,7 +90,7 @@ describe('TypeScript Code Emitter', () => {
             name: 'core_webservice_get_site_info',
             description: 'Return some site info',
             parameters: {
-                kind: 'parameters' as const,
+                kind: 'object' as const,
                 description: '',
                 keys: {}
             },
@@ -129,7 +129,7 @@ describe('TypeScript Code Emitter', () => {
             name: 'local_x_run',
             description: 'Runs */ things',
             parameters: {
-                kind: 'parameters',
+                kind: 'object',
                 keys: {
                     'with-dash': { kind: 'value', type: 'text', primitiveType: 'string', required: 1, description: 'Path a/*/b */' },
                     '1': { kind: 'value', type: 'int', primitiveType: 'number', required: 1 },
@@ -148,7 +148,7 @@ describe('TypeScript Code Emitter', () => {
     it('should emit a nullable alias for a nullable top-level object return', () => {
         const code = emitWebserviceCode({
             name: 'local_x_find',
-            parameters: { kind: 'parameters', keys: {} },
+            parameters: { kind: 'object', keys: {} },
             returns: {
                 kind: 'object',
                 allownull: true,

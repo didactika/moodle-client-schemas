@@ -73,16 +73,6 @@ function normalizeKeys(rawKeys: Record<string, unknown>): Record<string, WebServ
 }
 
 /**
- * Resolves node kind property as parameters or object.
- *
- * @param {unknown} kind - Raw kind value.
- * @returns {'parameters' | 'object'} Normalized kind.
- */
-function resolveObjectKind(kind: unknown): 'parameters' | 'object' {
-    return kind === 'parameters' ? 'parameters' : 'object';
-}
-
-/**
  * Normalizes an object node, removing raw desc and setting cleaned description.
  *
  * @param {Record<string, unknown>} raw - Raw object node.
@@ -98,7 +88,7 @@ function normalizeObjectNode(
 
     const node: Record<string, unknown> = {
         ...rest,
-        kind: resolveObjectKind(raw.kind),
+        kind: 'object',
         keys
     };
 
@@ -402,14 +392,16 @@ function extractRawErrorMessage(err: PhpProcessFailure): string {
 
 /**
  * Formats a clean error message from PHP adapter execution failure.
- * execFile reports its own timeout by killing the child, not through an errno.
+ * execFile reports its own timeout by killing the child, not through an errno. The message starts
+ * like the batch runner's timeout, so both are recognized the same way.
  *
  * @param {PhpProcessFailure} err - Raw execution error.
+ * @param {number} timeoutMs - Execution timeout that applied.
  * @returns {string} Formatted error message.
  */
-function formatPhpError(err: PhpProcessFailure): string {
+function formatPhpError(err: PhpProcessFailure, timeoutMs: number): string {
     if (err.killed) {
-        return 'Execution timed out';
+        return `Execution timed out after ${timeoutMs} ms`;
     }
     return extractRawErrorMessage(err);
 }
@@ -520,7 +512,7 @@ export async function extractWebserviceSignature(
     } catch (error: unknown) {
         const failure = toPhpProcessFailure(error);
         throw new SignatureExtractionError(
-            `PHP Signature Extraction failed: ${formatPhpError(failure)}`,
+            `PHP Signature Extraction failed: ${formatPhpError(failure, timeoutMs)}`,
             resolvePhpErrorCode(failure)
         );
     }

@@ -70,6 +70,7 @@ describe('Unit Test: PHP Signature Extractor Bridge (Phase 3)', () => {
             const userParam = result.parameters?.keys.userid as WebServiceValueSchema;
             expect(userParam.type).toBe('int');
             expect(userParam.primitiveType).toBe('number');
+            expect(result.parameters?.kind).toBe('object');
             expect(result.returns?.kind).toBe('array');
             const returns = result.returns as WebServiceArraySchema;
             const returnContent = returns.content as WebServiceValueSchema;
@@ -164,7 +165,7 @@ describe('Unit Test: PHP Signature Extractor Bridge (Phase 3)', () => {
             );
 
             await expect(extractWebserviceSignature(validPayload, 2000)).rejects.toThrow(
-                /PHP Signature Extraction failed: Execution timed out/
+                /PHP Signature Extraction failed: Execution timed out after 2000 ms/
             );
         });
 

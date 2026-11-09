@@ -4,9 +4,9 @@
 export type PrimitiveType = 'string' | 'number' | 'boolean';
 
 /**
- * Structural schema node kind classification.
+ * Structural schema node kind classification. The root of `parameters` is an object too.
  */
-export type WebServiceSchemaKind = 'parameters' | 'object' | 'array' | 'value' | 'description';
+export type WebServiceSchemaKind = 'object' | 'array' | 'value';
 
 /**
  * Base schema attributes shared across all schema node types.
@@ -27,7 +27,7 @@ export interface WebServiceBaseSchema {
  */
 export interface WebServiceValueSchema extends WebServiceBaseSchema {
     kind?: 'value';
-    /** Moodle parameter type constant name (e.g. 'PARAM_INT', 'PARAM_TEXT', 'PARAM_BOOL', 'PARAM_ALPHANUM') */
+    /** Moodle parameter type, the value of its PARAM_* constant (e.g. 'int', 'text', 'bool', 'alphanum') */
     type: string;
     /** Standard primitive scalar data type ('string' | 'number' | 'boolean') */
     primitiveType?: PrimitiveType;
@@ -37,7 +37,7 @@ export interface WebServiceValueSchema extends WebServiceBaseSchema {
  * Associative object schema node with key-value property map (maps to external_single_structure or external_function_parameters).
  */
 export interface WebServiceObjectSchema extends WebServiceBaseSchema {
-    kind?: 'parameters' | 'object';
+    kind?: 'object';
     /** Dictionary mapping parameter or property names to their child schemas */
     keys: Record<string, WebServiceReturnSchema>;
 }

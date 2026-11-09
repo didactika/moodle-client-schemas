@@ -24,7 +24,7 @@ describe('generateWebserviceFiles', () => {
                 name: 'core_course_get_courses',
                 description: 'Get courses by id or all courses',
                 parameters: {
-                    kind: 'parameters',
+                    kind: 'object',
                     keys: {
                         options: {
                             kind: 'object',
@@ -68,7 +68,7 @@ describe('generateWebserviceFiles', () => {
                 name: 'core_user_get_users',
                 description: 'Search for users',
                 parameters: {
-                    kind: 'parameters',
+                    kind: 'object',
                     keys: {
                         criteria: {
                             kind: 'array',
