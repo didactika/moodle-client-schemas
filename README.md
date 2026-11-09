@@ -47,9 +47,10 @@ Moodle LMS contains hundreds of Web Services scattered across its core subsystem
 - **Read-Only on Your Codebase:** The Moodle directory is never modified. Each run uses a private temporary directory (PHP scratch dataroot) that is removed when the run ends. Code of Moodle < 4.0 that PHP 8 rejects is rewritten in memory as each file is loaded, never on disk. Concurrent extractions in the same process are isolated from each other.
 - **Strict Signatures:** A service is only reported as extracted when its real class exposes both `{method}_parameters()` and `{method}_returns()` and neither depends on synthetic stubs. Missing classes, missing methods and exceptions are reported as errors instead of empty or borrowed schemas.
 - **Fine-Grained Service Filtering:** Extract all services (`['*']`), specific components (`['core_*']`, `['mod_assign_*']`), or individual webservice names (`['core_user_get_users']`).
-- **High-Throughput Concurrency:** Multi-process parallel introspection powered by worker concurrency control (700+ webservices introspected in under a minute, measured on Moodle 2.5 to 5.3).
+- **Fast Batch Introspection:** One streaming PHP batch process introspects every service: 700+ webservices in about 10–30 s on Moodle 3.5 to 5.3, and a few seconds on Moodle 2.5. `concurrency` only bounds the isolated processes that retry, one by one, the services a batch process died on.
 - **Multi-Strategy Class Resolution:** Seamlessly handles Frankenstyle PSR-4 namespaces, explicit classpaths (`enrol/externallib.php`, `backup/externallib.php`), legacy monolithic classes (`grades_external.php`), and Moodle 5+ structures (`lib/external/externallib.php`).
-- **Headless Mock Runtime:** Fully isolated PHP execution environment that mocks globals (`$CFG`, `$DB`, `$PAGE`, `$USER`), normalizes syntax differences, and uses JIT autoloading to resolve classes without requiring database connections.
+- **Headless Mock Runtime:** PHP execution environment that mocks globals (`$CFG`, `$DB`, `$PAGE`, `$USER`), normalizes syntax differences, and uses JIT autoloading to resolve classes without requiring database connections.
+- **Not a Security Sandbox:** "Sandbox" here means no database, no installed site and no writes to your codebase. The PHP code of the plugins still runs with the permissions of the current user, with access to the disk and the network. Only extract from codebases whose plugins you trust.
 - **Strongly-Typed Contracts:** Emits strongly typed AST schema trees (`WebServiceObjectSchema`, `WebServiceArraySchema`, `WebServiceValueSchema`) with Moodle type descriptions and resolved `primitiveType` mappings.
 - **TypeScript Code Generation:** Provides emitters (`generateWebserviceFiles`, `emitWebserviceCode`, `emitBarrelCode`) to output production-ready TypeScript client modules, parameter interfaces, and centralized barrel exports.
 
@@ -327,7 +328,7 @@ export interface WebServiceValueSchema extends WebServiceBaseSchema {
 
 /** Associative object structure with property keys (maps to external_single_structure) */
 export interface WebServiceObjectSchema extends WebServiceBaseSchema {
-    kind?: 'parameters' | 'object';
+    kind?: 'object';
     /** Map of property names to child schemas */
     keys: Record<string, WebServiceReturnSchema>;
 }
@@ -355,33 +356,34 @@ Every schema node contains descriptive metadata derived directly from Moodle's i
 
 | Field           | Type                                             | Description                                                                                                                                                                                                          |
 |-----------------|--------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `kind`          | `'parameters' \| 'object' \| 'array' \| 'value'` | Structural classification of the node in the schema tree.                                                                                                                                                            |
+| `kind`          | `'object' \| 'array' \| 'value'`                  | Structural classification of the node in the schema tree. The root of `parameters` is an `object`.                                                                                                                  |
 | `description`   | `string`                                         | **Human-readable parameter description** written by the Moodle core/plugin author (maps to `$this->desc` in PHP).                                                                                                    |
 | `type`          | `string`                                         | Moodle sanitation type string originating from Moodle's `PARAM_*` constants, evaluated at runtime to lowercase values (e.g., `'int'`, `'text'`, `'raw'`, `'raw_trimmed'`, `'bool'`, `'username'`, `'email'`, `'alphanumext'`). |
 | `primitiveType` | `'string' \| 'number' \| 'boolean'`              | Standard primitive scalar TypeScript data type mapped from Moodle parameter types.                                                                                                                                   |
 | `required`      | `number`                                         | Requirement rule defined by Moodle constants:<br>• `1` (`VALUE_REQUIRED`): Mandatory parameter.<br>• `2` (`VALUE_OPTIONAL`): Optional parameter.<br>• `0` (`VALUE_DEFAULT`): Parameter has a fallback default value. |
 | `default`       | `unknown`                                        | Fallback value used by Moodle when an optional parameter is omitted by the caller (or `null` if none).                                                                                                              |
 | `allownull`     | `boolean`                                        | Indicates whether `null` is explicitly permitted (`NULL_ALLOWED = true`, `NULL_NOT_ALLOWED = false`).                                                                                                                |
-| `keys`          | `Record<string, WebServiceReturnSchema>`         | Dictionary mapping property names to their child schemas for `object` and `parameters` nodes.                                                                                                                        |
+| `keys`          | `Record<string, WebServiceReturnSchema>`         | Dictionary mapping property names to their child schemas for `object` nodes.                                                                                                                        |
 | `content`       | `WebServiceReturnSchema`                         | Definition of the element schema for homogeneous `array` nodes.                                                                                                                                                      |
 
 #### Concrete Schema Example
 
-Here is how an extracted `core_user_create_users` schema looks in runtime memory:
+Here is the `core_user_create_users` schema extracted from Moodle 4.5, with the user fields trimmed to five of 29. The root of `parameters` is an object like any other (`external_function_parameters` extends `external_single_structure`), so it carries `required`, `default` and `allownull` too:
 
 ```json
 {
   "name": "core_user_create_users",
-  "description": "Create users.",
   "parameters": {
-    "kind": "parameters",
+    "required": 1,
+    "default": null,
+    "allownull": false,
+    "kind": "object",
     "keys": {
       "users": {
         "required": 1,
         "default": null,
         "allownull": false,
         "kind": "array",
-        "description": "The array of users to create",
         "content": {
           "required": 1,
           "default": null,
@@ -469,7 +471,8 @@ Here is how an extracted `core_user_create_users` schema looks in runtime memory
         }
       }
     }
-  }
+  },
+  "description": "Create users."
 }
 ```
 
@@ -628,7 +631,7 @@ await extractWebservice({
 
 ## Schema Generation Error Codes
 
-When extracting or generating schemas (via `extractWebservice`, `generateWebserviceFiles`, or higher-level CLIs), all failures are captured and presented as structured diagnostics without stack traces:
+`extractWebservice` never formats or throws its errors: it returns them in `result.errors` as `WebServiceExtractionError` objects with a `code` (see [docs/errors.md](docs/errors.md)). `generateWebserviceFiles` throws a `MoodleGeneratorError`, and `mapExtractionErrorToGeneratorError` turns an extraction error into one. `formatError` prints either as a structured diagnostic without a stack trace:
 
 ```text
 [moodle-client] ERROR: <Title> (<CODE>)
@@ -642,14 +645,6 @@ Action:  <Exact action required to resolve it>
 |---|---|---|
 | `ERR_PHP_NOT_FOUND` | PHP CLI Not Found | The `php` executable was not found in system `PATH`. Install PHP 8.0 or higher and ensure `php` is in your `PATH`. |
 | `ERR_PHP_VERSION_UNSUPPORTED` | Unsupported PHP Version | Detected PHP version is lower than 8.0. Moodle schema extraction requires PHP 8.0+. Upgrade your PHP CLI installation. |
-
-### Remote Archive Download & Network
-
-| Code | Title | Description & Recommended Action |
-|---|---|---|
-| `ERR_NETWORK_DISCONNECTED` | Network Disconnected | Failed to reach GitHub to download Moodle repository archive (DNS resolution failed, connection timeout, or offline). Check your internet connection or use a local codebase via `moodlePath`. |
-| `ERR_ARCHIVE_EXTRACTION_FAILED` | Archive Extraction Failed | Downloaded tarball archive could not be unpacked (corrupted stream or extraction failure). Check network stability and disk space. |
-| `ERR_GIT_NOT_FOUND` | Git Executable Not Found | Fast tarball download failed and Git is not installed in system `PATH` to perform fallback shallow clone. Install Git or restore network connectivity. |
 
 ### Local Moodle Codebase Validation
 
@@ -665,19 +660,19 @@ Action:  <Exact action required to resolve it>
 
 | Code | Title | Description & Recommended Action |
 |---|---|---|
-| `ERR_SERVICE_NOT_FOUND` | Web Service Not Found | A pattern specified in the `webservices` filter array did not match any declared web service in `db/services.php`. Check service names or wildcards in `moodle-client.config.json`. |
+| `ERR_SERVICE_NOT_FOUND` | Web Service Not Found | A name or wildcard passed in `services` did not match any web service declared in `db/services.php`. Check the names and wildcards. |
 | `ERR_CLASS_NOT_FOUND` | Web Service Class Not Found | The PHP class declaring the external function could not be resolved on disk. Verify that the plugin containing the class is installed. |
 | `ERR_INTROSPECTION_FAILED` | Web Service Introspection Failed | PHP reflection threw a fatal error or uncaught exception while executing `_parameters()` or `_returns()`. Check PHP syntax and runtime dependencies in the external class. |
 
-### Configuration & Output Filesystem
+### Output Filesystem
 
 | Code | Title | Description & Recommended Action |
 |---|---|---|
-| `ERR_CONFIG_INVALID_JSON` | Invalid Configuration File | `moodle-client.config.json` contains malformed JSON. Fix syntax errors or remove the file to regenerate default configuration. |
-| `ERR_CONFIG_MISSING_OUTDIR_LOCAL` | Missing outDir in Local Mode | When `moodlePath` is defined, `outDir` is mandatory to avoid overwriting internal schemas. Add `"outDir": "./moodle-schemas"` to `moodle-client.config.json`. |
-| `ERR_CONFIG_FILE_NOT_FOUND` | Configuration File Not Found | The file specified via `--config <path>` does not exist on disk. Check the file path or omit `--config`. |
-| `ERR_MOODLE_VERSION_UNSUPPORTED` | Unsupported Moodle Version | Configured Moodle version is lower than 2.0. Web services schema generation requires Moodle 2.0 or higher. Set `"version"` to a supported version (e.g. `"4.5"`). |
 | `ERR_WRITE_PERMISSION_DENIED` | Write Permission Denied | Permission denied when writing generated schemas to destination directory. Check filesystem write permissions. |
+
+### Codes Reserved for Consumer CLIs
+
+`MoodleGeneratorErrorCode` is shared with the tools built on this library (the `@didactika/moodle-client` CLIs), which download Moodle and read a configuration file. The library itself never produces `ERR_NETWORK_DISCONNECTED`, `ERR_ARCHIVE_EXTRACTION_FAILED`, `ERR_GIT_NOT_FOUND`, `ERR_CONFIG_INVALID_JSON`, `ERR_CONFIG_MISSING_OUTDIR_LOCAL`, `ERR_CONFIG_FILE_NOT_FOUND` or `ERR_MOODLE_VERSION_UNSUPPORTED`. [docs/errors.md](docs/errors.md#all-generator-codes) lists them.
 
 ---
 

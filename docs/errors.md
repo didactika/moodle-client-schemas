@@ -151,7 +151,7 @@ The class exists, but no trustworthy signature could be obtained.
 | `Method X::m_parameters() does not exist` / `m_returns() does not exist` | `methodname` is wrong, or one of the two methods is missing. In Moodle 4.0+ an omitted `methodname` means `execute`. | Fix `db/services.php` or the class. |
 | `X::m_returns() threw SomeException: …` | The method throws while building its description, often because it needs the database or the session. | Make `_parameters()` / `_returns()` pure: they should only build the description. |
 | `Signature depends on classes missing from the Moodle codebase (synthetic stubs used: …)` | The description uses a class that does not exist in this codebase: an exporter, another plugin's class, or a structure class such as `core_external\external_warnings` in a Moodle older than the plugin requires (that namespace starts in 4.2). The message lists what was missing. | Add the missing plugin or class, or extract from a Moodle version the plugin supports. |
-| `Execution timed out after N ms without progress` | The service blocked the sandbox for longer than `timeout`. | Raise `timeout`, or find what the method waits on. |
+| `Execution timed out after N ms` | The service blocked the sandbox for longer than `timeout`: without progress in the batch process (`… without progress`), or in total when retried alone. | Raise `timeout`, or find what the method waits on. |
 | `Failed to parse PHP adapter JSON output: …` | The PHP process ended without a signature, usually because code loaded by the service called `die()` or `exit()`; the message shows what it printed, even when that is JSON such as `{"success":true}`. | Find the `die()`/`exit()` reached while loading the class or building its description. |
 | `Could not read service definitions from '…'` | A `db/services.php` has a PHP syntax error; the message gives the parser error and its line, and `classFile` names the file. None of its services is extracted, not even those declared before the error, because PHP cannot load the file. | Fix the PHP syntax of that file (`php -l` shows the same error). |
 | `Could not read the declaration of '…' in '…'` | The service is declared, but `db/services.php` is read without running PHP and its declaration needs PHP: `classname` is concatenated or a constant (`X::NAME`), `methodname` is computed, the definition is held in a variable, or `classname` is missing. `classFile` names the file. | Write the definition as an array literal, `classname` as a string or `X::class` and `methodname` as a string. |
@@ -333,6 +333,12 @@ it is declared in a file other than `db/services.php`. Only that file is read.
 
 **The run is slow or ends in timeouts on a big codebase.** Raise `timeout` (for example
 `30000`) and filter `services` to the components you actually call.
+
+**A plugin's services always fail, but work on the site.** Look for a `require` of
+`config.php` in its class files (often `require_once(__DIR__ . '/../../config.php')` at the
+top of `externallib.php`). `config.php` only exists in an installed site, and loading it
+boots that site, so the sandbox cannot load those files. Move the `require` out of the
+class files: Moodle has already loaded `config.php` when a web service runs.
 
 **The same service extracts on one Moodle version and not another.** Introspection runs
 the real code of each version. A class or exporter that was removed in one version

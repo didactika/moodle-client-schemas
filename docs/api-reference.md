@@ -110,12 +110,16 @@ rewritten in memory as each file is loaded, never on disk. The only scratch data
 dataroot, lives in a private temporary directory that is removed when the call ends, so
 concurrent calls do not interfere with each other.
 
+The sandbox is not a security boundary: it has no database and no installed site, but the
+PHP code of every plugin runs with the permissions of the current user, with access to the
+disk and the network. Only extract from codebases whose plugins you trust.
+
 ### `ExtractWebserviceOptions`
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
 | `moodlePath` | `string` | required | Root of the Moodle source code. Absolute, relative to `process.cwd()`, or starting with `~/` (the home directory from `os.homedir()`, also on Windows, where `~\` works too; `~name` is not expanded). The Moodle 5.1+ layout with a `public/` web root is detected automatically. |
-| `services` | `string[]` | `['*']` | Services to extract. See [Service filters](#service-filters). |
+| `services` | `string[]` | `['*']` | Services to extract. An empty array extracts every service too. See [Service filters](#service-filters). |
 | `concurrency` | `number` | `8` | Maximum number of isolated PHP processes used to retry, one by one, the services the batch process died on. |
 | `timeout` | `number` | `15000` | Milliseconds the PHP sandbox may spend on one service without progress. The stalled service is reported as `INTROSPECTION_FAILED` and the rest continue in a new batch process. |
 | `progress` | `boolean \| (p: WebServiceProgress) => void` | off | `true` prints a live progress card on the terminal; a function receives progress snapshots instead. |
@@ -141,12 +145,12 @@ interface ExtractWebserviceResult {
 `WebServiceExtractionError` and every error code are described in
 [errors.md](errors.md).
 
-When the environment itself is unusable (bad `moodlePath`, no PHP, PHP < 8.0, no
-`db/services.php` anywhere) the result is `{ schemas: [], errors: [oneError] }`. Check for
+When the environment itself is unusable (bad or unreadable `moodlePath`, no PHP, PHP < 8.0,
+no `db/services.php` anywhere) the result is `{ schemas: [], errors: [oneError] }`. Check for
 that case before treating an empty `schemas` array as "nothing matched":
 
 ```ts
-const ENVIRONMENT_CODES = new Set(["INVALID_MOODLE_PATH", "PHP_NOT_FOUND", "PHP_VERSION_UNSUPPORTED"]);
+const ENVIRONMENT_CODES = new Set(["INVALID_MOODLE_PATH", "PERMISSION_DENIED", "PHP_NOT_FOUND", "PHP_VERSION_UNSUPPORTED"]);
 const fatal = errors.find((e) => e.code && ENVIRONMENT_CODES.has(e.code) && !e.serviceName);
 ```
 
@@ -158,7 +162,7 @@ compiled JavaScript) also returns a single error, `INTROSPECTION_FAILED` without
 
 | Filter | Matches |
 | --- | --- |
-| `'*'` (or omitting `services`) | every declared service |
+| `'*'` (or omitting `services`, or `[]`) | every declared service |
 | `'core_user_get_users'` | exactly that service |
 | `'core_user_*'` | every service whose name starts with `core_user_` |
 
@@ -254,7 +258,7 @@ Moodle describes parameters and returns with three classes. Each one maps to one
 
 ```ts
 interface WebServiceBaseSchema {
-    kind?: WebServiceSchemaKind; // 'parameters' | 'object' | 'array' | 'value' | 'description'
+    kind?: WebServiceSchemaKind; // 'object' | 'array' | 'value' (the root of parameters is an 'object')
     description?: string;
     /** @deprecated use description */
     desc?: string;
@@ -270,7 +274,7 @@ interface WebServiceValueSchema extends WebServiceBaseSchema {
 }
 
 interface WebServiceObjectSchema extends WebServiceBaseSchema {
-    kind?: "parameters" | "object";
+    kind?: "object";
     keys: Record<string, WebServiceReturnSchema>;
 }
 
@@ -297,63 +301,51 @@ type WebServiceReturnSchema = WebServiceValueSchema | WebServiceObjectSchema | W
 | `keys` | Child nodes of an object, in declaration order. |
 | `content` | Node describing every element of an array. |
 
-A real extracted schema:
+`core_course_view_course` as extracted from Moodle 4.5. Like most services that change data, it returns a `warnings` list:
 
 ```json
 {
-  "name": "mod_sample_get_items",
-  "description": "Get sample items from fixture",
+  "name": "core_course_view_course",
   "parameters": {
-    "kind": "object",
     "required": 1,
     "default": null,
     "allownull": false,
+    "kind": "object",
     "keys": {
-      "courseid": {
-        "kind": "value",
-        "type": "int",
-        "primitiveType": "number",
-        "required": 1,
-        "default": null,
-        "allownull": true,
-        "description": "Course ID to filter"
-      },
-      "filter": {
-        "kind": "value",
-        "type": "text",
-        "primitiveType": "string",
-        "required": 0,
-        "default": "",
-        "allownull": true,
-        "description": "Optional text filter"
-      }
+      "courseid": { "required": 1, "default": null, "allownull": true, "type": "int", "kind": "value", "primitiveType": "number", "description": "id of the course" },
+      "sectionnumber": { "required": 0, "default": 0, "allownull": true, "type": "int", "kind": "value", "primitiveType": "number", "description": "section number" }
     }
   },
   "returns": {
-    "kind": "object",
     "required": 1,
     "default": null,
     "allownull": false,
+    "kind": "object",
     "keys": {
-      "items": {
-        "kind": "array",
-        "required": 1,
+      "status": { "required": 1, "default": null, "allownull": true, "type": "bool", "kind": "value", "primitiveType": "boolean", "description": "status: true if success" },
+      "warnings": {
+        "required": 2,
         "default": null,
         "allownull": false,
+        "kind": "array",
         "content": {
-          "kind": "object",
           "required": 1,
           "default": null,
           "allownull": false,
-          "description": "Read structure",
+          "kind": "object",
           "keys": {
-            "id": { "kind": "value", "type": "int", "primitiveType": "number", "required": 1, "default": null, "allownull": true },
-            "title": { "kind": "value", "type": "text", "primitiveType": "string", "required": 1, "default": null, "allownull": true }
-          }
-        }
+            "item": { "required": 2, "default": null, "allownull": true, "type": "text", "kind": "value", "primitiveType": "string", "description": "item" },
+            "itemid": { "required": 2, "default": null, "allownull": true, "type": "int", "kind": "value", "primitiveType": "number", "description": "item id" },
+            "warningcode": { "required": 1, "default": null, "allownull": true, "type": "alphanum", "kind": "value", "primitiveType": "string", "description": "the warning code can be used by the client app to implement specific behaviour" },
+            "message": { "required": 1, "default": null, "allownull": true, "type": "raw", "kind": "value", "primitiveType": "string", "description": "untranslated english message to explain the warning" }
+          },
+          "description": "warning"
+        },
+        "description": "list of warnings"
       }
     }
-  }
+  },
+  "description": "Log that the course was viewed"
 }
 ```
 
