@@ -108,6 +108,28 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
         expect(result.errors[0].message).toContain('Moodle schema extraction requires PHP 8.0 or higher');
     });
 
+    it('reports one environment error naming the searched paths when the PHP scripts of the package are missing', async () => {
+        const realExistsSync = fs.existsSync;
+        const existsSync = jest.spyOn(fs, 'existsSync')
+            .mockImplementation((p) => !String(p).endsWith('cli-executor.php') && realExistsSync(p));
+        (PhpRuntime.validatePhpRuntime as jest.Mock).mockResolvedValue({ valid: true, binaryPath: 'php' });
+
+        try {
+            const result = await extractWebservice({ moodlePath: path.resolve('./test/fixtures/mock_moodle') });
+
+            expect(result.schemas).toEqual([]);
+            expect(result.errors).toHaveLength(1);
+            expect(result.errors[0].serviceName).toBeUndefined();
+            expect(result.errors[0].code).toBe('INTROSPECTION_FAILED');
+            expect(result.errors[0].message).toContain('The PHP scripts of the package were not found');
+            expect(result.errors[0].message).toContain(path.join('php-adapter', 'batch-cli-executor.php'));
+            expect(result.errors[0].message).toContain(path.join('php-adapter', 'cli-executor.php'));
+            expect(Scanner.findFiles).not.toHaveBeenCalled();
+        } finally {
+            existsSync.mockRestore();
+        }
+    });
+
     describe('when moodlePath starts with ~ and HOME is not set, as in PowerShell and cmd', () => {
         const savedHome = process.env.HOME;
         const fixturesDir = path.resolve('./test/fixtures');

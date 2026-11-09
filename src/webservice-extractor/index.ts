@@ -29,6 +29,7 @@ import { clearComponentCache } from './resolver/component-resolver';
 import { sanitizeDescription } from './utils/description-utils';
 import { cleanupPhpRuntime, validatePhpRuntime } from './adapter/php-runtime';
 import { extractBatchSignatures } from './adapter/batch-signature-extractor';
+import { findMissingAdapterScripts } from './adapter/script-locator';
 import { resolveErrorCode } from './utils/error-code-utils';
 import { prepareExtractionRuntime, disposeExtractionRuntime } from './adapter/extraction-runtime';
 import { ExtractionRuntime } from './interfaces/runtime.interfaces';
@@ -671,7 +672,24 @@ async function checkPreconditions(moodlePath: string): Promise<WebServiceExtract
     if (pathError) {
         return pathError;
     }
-    return validatePhpCliEnvironment();
+    return (await validatePhpCliEnvironment()) ?? validateAdapterScripts();
+}
+
+/**
+ * Checks that the PHP scripts shipped with the package exist. Without them PHP could only answer
+ * "Could not open input file" for every service.
+ *
+ * @returns {WebServiceExtractionError | null} Error naming the missing scripts, or null if present.
+ */
+function validateAdapterScripts(): WebServiceExtractionError | null {
+    const missing = findMissingAdapterScripts();
+    if (missing.length === 0) {
+        return null;
+    }
+    return {
+        code: 'INTROSPECTION_FAILED',
+        message: `The PHP scripts of the package were not found, so it is installed incompletely: ${missing.join('; ')}`
+    };
 }
 
 /**

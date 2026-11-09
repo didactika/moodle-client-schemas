@@ -74,7 +74,7 @@ type WebServiceErrorCode =
 | `PERMISSION_DENIED` | environment or service | A directory or file could not be read. |
 | `SERVICE_NOT_FOUND` | filter | A `services` filter matched no declared service. |
 | `CLASS_NOT_FOUND` | service | The class file or class of a service does not exist. |
-| `INTROSPECTION_FAILED` | service | The class exists, but its signature could not be extracted faithfully. |
+| `INTROSPECTION_FAILED` | service or environment | The class exists, but its signature could not be extracted faithfully. Without `serviceName`, the package or its sandbox could not run at all. |
 
 ### Environment errors
 
@@ -93,6 +93,7 @@ These stop the run before any service is processed. The result is then
 | `PERMISSION_DENIED` | `Permission denied: Cannot access Moodle directory` / `Cannot read contents of Moodle directory` | Give the current user read and execute permission on the directory. |
 | `PHP_NOT_FOUND` | `PHP CLI was not found on your system PATH` / `PHP CLI is not installed or not accessible` | Install PHP 8.0+ CLI, check `php -v` from the same shell. |
 | `PHP_VERSION_UNSUPPORTED` | `Unsupported PHP version detected (x.y)` | Upgrade the PHP CLI to 8.0+. Older Moodle codebases are supported; only the CLI version matters. |
+| `INTROSPECTION_FAILED` | `The PHP scripts of the package were not found` | The package is installed without its `php-adapter` folder, for example by a bundler that copies only the compiled JavaScript. The message lists every path searched; ship that folder next to the code, or keep the package in `node_modules`. |
 
 ### Sandbox preparation errors
 

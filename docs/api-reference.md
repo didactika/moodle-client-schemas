@@ -150,6 +150,10 @@ const ENVIRONMENT_CODES = new Set(["INVALID_MOODLE_PATH", "PHP_NOT_FOUND", "PHP_
 const fatal = errors.find((e) => e.code && ENVIRONMENT_CODES.has(e.code) && !e.serviceName);
 ```
 
+A package installed without its PHP scripts (for example by a bundler that copies only the
+compiled JavaScript) also returns a single error, `INTROSPECTION_FAILED` without
+`serviceName`, listing every path searched. See [errors.md](errors.md#environment-errors).
+
 ### Service filters
 
 | Filter | Matches |
