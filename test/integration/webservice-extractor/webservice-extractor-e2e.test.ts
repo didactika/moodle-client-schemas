@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { extractWebservice } from '../../../src/webservice-extractor';
 import { WebServiceSchema } from '../../../src/webservice-extractor/interfaces/schema-extractor.interfaces';
-import { ObjectSchemaNode, ValueSchemaNode, ArraySchemaNode } from '../../../src/webservice-extractor/interfaces/signature.interfaces';
+import { WebServiceObjectSchema, WebServiceValueSchema, WebServiceArraySchema } from '../../../src/webservice-extractor/interfaces/signature.interfaces';
 
 const MOCK_MOODLE_DIR = path.resolve(__dirname, '../../fixtures/mock_moodle');
 
@@ -45,20 +45,20 @@ describe('Integration E2E: extractWebservice (Live Pipeline with Mock Moodle Fix
         expect(service.name).toBe('mod_sample_get_items');
         expect(service.description).toBe('Get sample items from fixture');
 
-        const params = service.parameters as ObjectSchemaNode;
-        const courseId = params.keys.courseid as ValueSchemaNode;
+        const params = service.parameters as WebServiceObjectSchema;
+        const courseId = params.keys.courseid as WebServiceValueSchema;
         expect(courseId.type).toBe('int');
 
-        const returns = service.returns as ObjectSchemaNode;
-        const itemsArray = returns.keys.items as ArraySchemaNode;
-        const itemContent = itemsArray.content as ObjectSchemaNode;
-        const idProp = itemContent.keys.id as ValueSchemaNode;
+        const returns = service.returns as WebServiceObjectSchema;
+        const itemsArray = returns.keys.items as WebServiceArraySchema;
+        const itemContent = itemsArray.content as WebServiceObjectSchema;
+        const idProp = itemContent.keys.id as WebServiceValueSchema;
         expect(idProp.type).toBe('int');
-        const titleProp = itemContent.keys.title as ValueSchemaNode;
+        const titleProp = itemContent.keys.title as WebServiceValueSchema;
         expect(titleProp.type).toBe('text');
-        const warnings = returns.keys.warnings as ArraySchemaNode;
+        const warnings = returns.keys.warnings as WebServiceArraySchema;
         expect(warnings.kind).toBe('array');
-        expect(Object.keys((warnings.content as ObjectSchemaNode).keys)).toEqual(['item', 'itemid', 'warningcode', 'message']);
+        expect(Object.keys((warnings.content as WebServiceObjectSchema).keys)).toEqual(['item', 'itemid', 'warningcode', 'message']);
     });
 
     describe('with a plugin built against structure classes missing from the codebase', () => {
@@ -123,7 +123,7 @@ class get_files extends external_api {
         let runs: Awaited<ReturnType<typeof extractWebservice>>[];
 
         const paramsOf = (run: Awaited<ReturnType<typeof extractWebservice>>) =>
-            (run.schemas[0].parameters as ObjectSchemaNode).keys as Record<string, ValueSchemaNode>;
+            (run.schemas[0].parameters as WebServiceObjectSchema).keys as Record<string, WebServiceValueSchema>;
 
         beforeAll(async () => {
             moodleCopy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'defaults_moodle_')), 'moodle');
@@ -342,14 +342,14 @@ class get_initial extends external_api {
                 'mod_legacy_get_course', 'mod_legacy_get_initial', 'mod_legacy_get_user', 'mod_sample_get_items'
             ]);
             const legacy = schemas.find((s) => s.name === 'mod_legacy_get_initial') as WebServiceSchema;
-            expect(((legacy.parameters as ObjectSchemaNode).keys.initial as ValueSchemaNode).default).toBe('m');
+            expect(((legacy.parameters as WebServiceObjectSchema).keys.initial as WebServiceValueSchema).default).toBe('m');
             expect(snapshot(moodleCopy)).toEqual(before);
         });
 
         it('gives each subclass its own copy of a static cache in an inherited method, as PHP < 8.1 did', async () => {
             const { schemas } = await extractWebservice({ moodlePath: moodleCopy, services: ['mod_legacy_get_course', 'mod_legacy_get_user'] });
             const returnKeys = (name: string) =>
-                Object.keys(((schemas.find((s) => s.name === name) as WebServiceSchema).returns as ObjectSchemaNode).keys);
+                Object.keys(((schemas.find((s) => s.name === name) as WebServiceSchema).returns as WebServiceObjectSchema).keys);
 
             expect(returnKeys('mod_legacy_get_course')).toEqual(['fullname']);
             expect(returnKeys('mod_legacy_get_user')).toEqual(['username']);

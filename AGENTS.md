@@ -122,8 +122,6 @@ src/
 │   │   └── signature-introspector.php Strict {method}_parameters/_returns introspection and IntrospectionException codes
 │   ├── batch-cli-executor.php    Streaming NDJSON batch introspection executor
 │   └── cli-executor.php          Single-service fallback executor emitting JSON to stdout
-├── types/
-│   └── moodle-client.d.ts        Ambient forward declaration of @didactika/moodle-client for declaration merging
 └── webservice-extractor/         AST parser, scanner, and headless introspection
     ├── index.ts                  Core orchestrator implementing extractWebservice
     ├── adapter/

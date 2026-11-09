@@ -1,10 +1,9 @@
 import {
     WebserviceSignature,
-    ValueSchemaNode,
-    ObjectSchemaNode,
-    ArraySchemaNode,
-    SignatureExtractionPayload,
     WebServiceValueSchema,
+    WebServiceObjectSchema,
+    WebServiceArraySchema,
+    SignatureExtractionPayload,
     WebServiceParametersSchema,
     WebServiceReturnSchema
 } from '../../../src/webservice-extractor/interfaces/signature.interfaces';
@@ -12,7 +11,7 @@ import {
 describe('Unit Test: TypeScript Signature Interfaces (Phase 1)', () => {
 
     it('should correctly model a complex WebserviceSignature object in TypeScript', () => {
-        const idNode: ValueSchemaNode = {
+        const idNode: WebServiceValueSchema = {
             kind: 'value',
             type: 'int',
             desc: 'User ID',
@@ -21,7 +20,7 @@ describe('Unit Test: TypeScript Signature Interfaces (Phase 1)', () => {
             allownull: false
         };
 
-        const paramsNode: ObjectSchemaNode = {
+        const paramsNode: WebServiceObjectSchema = {
             kind: 'object',
             desc: 'Parameters for get_users',
             required: 1,
@@ -30,7 +29,7 @@ describe('Unit Test: TypeScript Signature Interfaces (Phase 1)', () => {
             }
         };
 
-        const returnsContent: ObjectSchemaNode = {
+        const returnsContent: WebServiceObjectSchema = {
             kind: 'object',
             desc: 'Single user summary',
             required: 1,
@@ -45,7 +44,7 @@ describe('Unit Test: TypeScript Signature Interfaces (Phase 1)', () => {
             }
         };
 
-        const returnsNode: ArraySchemaNode = {
+        const returnsNode: WebServiceArraySchema = {
             kind: 'array',
             desc: 'List of users',
             required: 1,
@@ -58,7 +57,7 @@ describe('Unit Test: TypeScript Signature Interfaces (Phase 1)', () => {
         };
 
         expect(signature.parameters).toBeDefined();
-        const userParam = signature.parameters?.keys.userid as ValueSchemaNode;
+        const userParam = signature.parameters?.keys.userid as WebServiceValueSchema;
         expect(userParam.type).toBe('int');
         expect(signature.returns?.kind).toBe('array');
     });

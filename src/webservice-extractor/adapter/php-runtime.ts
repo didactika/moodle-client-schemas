@@ -116,16 +116,6 @@ export async function validatePhpRuntime(): Promise<PhpValidationResult> {
 }
 
 /**
- * Checks if system PHP CLI is executable.
- *
- * @returns {Promise<boolean>} True if system php is available.
- */
-export async function isSystemPhpAvailable(): Promise<boolean> {
-    const validation = await validatePhpRuntime();
-    return validation.valid;
-}
-
-/**
  * Sets a custom PHP binary path manually.
  *
  * @param {string | null} binaryPath - Custom binary path.

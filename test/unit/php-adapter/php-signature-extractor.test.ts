@@ -6,10 +6,9 @@ import {
 } from '../../../src/webservice-extractor/adapter/php-signature-extractor';
 import {
     SignatureExtractionPayload,
-    ValueSchemaNode,
-    ObjectSchemaNode,
-    WebServiceArraySchema,
-    WebServiceValueSchema
+    WebServiceValueSchema,
+    WebServiceObjectSchema,
+    WebServiceArraySchema
 } from '../../../src/webservice-extractor/interfaces/signature.interfaces';
 
 jest.mock('child_process');
@@ -105,10 +104,10 @@ describe('Unit Test: PHP Signature Extractor Bridge (Phase 3)', () => {
             );
 
             const signature = await extractWebserviceSignature(validPayload);
-            const courseParam = signature.parameters?.keys.courseid as ValueSchemaNode;
+            const courseParam = signature.parameters?.keys.courseid as WebServiceValueSchema;
             expect(courseParam.type).toBe('int');
-            const returnsObj = signature.returns as ObjectSchemaNode;
-            const statusReturn = returnsObj.keys.status as ValueSchemaNode;
+            const returnsObj = signature.returns as WebServiceObjectSchema;
+            const statusReturn = returnsObj.keys.status as WebServiceValueSchema;
             expect(statusReturn.type).toBe('bool');
         });
 

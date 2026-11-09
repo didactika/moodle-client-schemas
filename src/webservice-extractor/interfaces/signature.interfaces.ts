@@ -72,14 +72,6 @@ export interface WebserviceSignature {
     returns: WebServiceReturnSchema | null;
 }
 
-// Backwards-compatible aliases
-export type SchemaKind = WebServiceSchemaKind;
-export type BaseSchemaNode = WebServiceBaseSchema;
-export type ValueSchemaNode = WebServiceValueSchema;
-export type ObjectSchemaNode = WebServiceObjectSchema;
-export type ArraySchemaNode = WebServiceArraySchema;
-export type SchemaNode = WebServiceReturnSchema;
-
 /**
  * Payload sent to the PHP signature extractor.
  */

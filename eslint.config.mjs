@@ -5,7 +5,7 @@ export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    ignores: ['dist/**', 'node_modules/**', 'coverage/**', '*.cjs', 'scripts/**', 'src/tmp/**', 'src/schemas/**', 'src/types/moodle-client.d.ts']
+    ignores: ['dist/**', 'node_modules/**', 'coverage/**', '*.cjs', 'scripts/**', 'src/tmp/**', 'src/schemas/**']
   },
   {
     files: ['src/**/*.ts', 'test/**/*.ts'],

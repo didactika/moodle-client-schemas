@@ -112,11 +112,3 @@ export interface ExtractWebserviceOptions {
      */
     progress?: ProgressOption;
 }
-
-/**
- * Extraction result for a single service.
- */
-export interface SingleServiceExtractionResult {
-    schema?: WebServiceSchema;
-    error?: WebServiceExtractionError;
-}

@@ -33,21 +33,6 @@ export function clearComponentCache(moodlePath?: string): void {
 }
 
 /**
- * Retrieves the cached component registry for a specific Moodle root if available.
- *
- * @example
- * ```ts
- * const registry = getCachedComponentMap('/var/www/moodle');
- * ```
- *
- * @param {string} moodlePath - Moodle root path.
- * @returns {ComponentMapRegistry | null} Cached component registry or null.
- */
-export function getCachedComponentMap(moodlePath: string): ComponentMapRegistry | null {
-    return componentCache.get(moodlePath) || null;
-}
-
-/**
  * Validates version format.
  *
  * @param {string} version - Moodle version string.
@@ -213,13 +198,9 @@ async function buildComponentRegistry(moodlePath: string): Promise<ComponentMapR
  * ```
  *
  * @param {string} moodlePath - Root path of the Moodle repository.
- * @param {string[]} [_pathPatterns] - Optional path patterns.
  * @returns {Promise<ComponentMapRegistry>} Segregated registry containing plugintypes and subsystems.
  */
-export async function resolverComponent(
-    moodlePath: string,
-    _pathPatterns?: string[]
-): Promise<ComponentMapRegistry> {
+export async function resolverComponent(moodlePath: string): Promise<ComponentMapRegistry> {
     const inFlight = inFlightComponentMap.get(moodlePath);
     if (inFlight) {
         return inFlight;
