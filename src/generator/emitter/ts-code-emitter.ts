@@ -1,5 +1,6 @@
 import { toFullPascalCase } from '../resolver/path-resolver';
 import { escapeJsDocText, formatPropertyName } from './jsdoc-utils';
+import { resolvePrimitiveType } from '../../webservice-extractor/utils/type-utils';
 import {
     WebServiceSchema,
     WebServiceReturnSchema,
@@ -8,104 +9,226 @@ import {
     WebServiceArraySchema
 } from '../interfaces/generator.interfaces';
 
-/**
- * Formats a single-line or multi-line JSDoc comment.
- */
-function formatJsDoc(description?: string, indent: string = ''): string {
-    if (!description || description.trim().length === 0) {
-        return '';
-    }
+const INDENT = '    ';
 
-    const lines = escapeJsDocText(description.trim()).split('\n');
+/**
+ * Structural shape of a schema node. `kind` is optional in the schema types, so the shape is also
+ * read from the node itself: `keys` for objects, `content` for arrays and `type` for values.
+ */
+type NodeShape = 'object' | 'array' | 'value' | 'unknown';
+
+/**
+ * Formats the lines of a JSDoc comment as a single-line or a multi-line block.
+ *
+ * @param {string[]} lines - Escaped comment lines.
+ * @param {string} indent - Indentation of the comment.
+ * @returns {string} JSDoc block followed by a newline.
+ */
+function formatJsDocLines(lines: string[], indent: string): string {
     if (lines.length === 1) {
         return `${indent}/** ${lines[0]} */\n`;
     }
-
     const body = lines.map((line) => `${indent} * ${line}`).join('\n');
     return `${indent}/**\n${body}\n${indent} */\n`;
 }
 
 /**
- * Resolves TypeScript primitive scalar type from value schema.
+ * Formats a single-line or multi-line JSDoc comment.
+ *
+ * @param {string | undefined} description - Description text.
+ * @param {string} indent - Indentation of the comment.
+ * @returns {string} JSDoc block, or an empty string without description.
  */
-function resolvePrimitiveType(schema: WebServiceValueSchema): string {
-    if (schema.primitiveType) {
-        return schema.primitiveType;
-    }
-
-    const typeUpper = (schema.type || '').toUpperCase();
-    if (
-        typeUpper.includes('INT') ||
-        typeUpper.includes('FLOAT') ||
-        typeUpper.includes('NUMBER')
-    ) {
-        return 'number';
-    }
-
-    if (typeUpper.includes('BOOL')) {
-        return 'boolean';
-    }
-
-    return 'string';
+function formatJsDoc(description: string | undefined, indent: string): string {
+    const text = description?.trim();
+    return text ? formatJsDocLines(escapeJsDocText(text).split('\n'), indent) : '';
 }
 
 /**
- * Recursively generates TypeScript type definition string from schema node.
+ * Checks whether a node is an object (external_single_structure or external_function_parameters).
+ *
+ * @param {WebServiceReturnSchema} schema - Schema node.
+ * @returns {boolean} True for objects.
  */
-function renderTypeNode(schema: WebServiceReturnSchema, indentLevel: number = 1): string {
-    const indent = '    '.repeat(indentLevel);
-    const prevIndent = '    '.repeat(Math.max(0, indentLevel - 1));
+function isObjectShape(schema: WebServiceReturnSchema): boolean {
+    return schema.kind === 'object' || 'keys' in schema;
+}
 
-    let typeStr = 'unknown';
+/**
+ * Checks whether a node is an array (external_multiple_structure).
+ *
+ * @param {WebServiceReturnSchema} schema - Schema node.
+ * @returns {boolean} True for arrays.
+ */
+function isArrayShape(schema: WebServiceReturnSchema): boolean {
+    return schema.kind === 'array' || 'content' in schema;
+}
 
-    if (schema.kind === 'value') {
-        typeStr = resolvePrimitiveType(schema as WebServiceValueSchema);
-    } else if (schema.kind === 'array') {
-        const arraySchema = schema as WebServiceArraySchema;
-        const innerType = renderTypeNode(arraySchema.content, indentLevel);
-        typeStr = innerType.includes('\n') || innerType.includes(';') || innerType.includes('|')
-            ? `Array<${innerType}>`
-            : `${innerType}[]`;
-    } else if (schema.kind === 'object' || schema.kind === 'parameters') {
-        const objSchema = schema as WebServiceObjectSchema;
-        const keys = objSchema.keys || {};
-        const entries = Object.entries(keys) as [string, WebServiceReturnSchema][];
+/**
+ * Checks whether a node is a value (external_value).
+ *
+ * @param {WebServiceReturnSchema} schema - Schema node.
+ * @returns {boolean} True for values.
+ */
+function isValueShape(schema: WebServiceReturnSchema): boolean {
+    return schema.kind === 'value' || 'type' in schema;
+}
 
-        if (entries.length === 0) {
-            typeStr = 'Record<string, unknown>';
-        } else {
-            const props = entries
-                .map(([propName, childSchema]) => {
-                    const jsdoc = formatJsDoc(childSchema.description, indent);
-                    const isOptional = childSchema.required !== 1;
-                    const optMark = isOptional ? '?' : '';
-                    const rendered = renderTypeNode(childSchema, indentLevel + 1);
-                    return `${jsdoc}${indent}${formatPropertyName(propName)}${optMark}: ${rendered};`;
-                })
-                .join('\n');
+const SHAPE_CHECKS: Array<[NodeShape, (schema: WebServiceReturnSchema) => boolean]> = [
+    ['object', isObjectShape],
+    ['array', isArrayShape],
+    ['value', isValueShape]
+];
 
-            typeStr = `{\n${props}\n${prevIndent}}`;
-        }
-    }
+/**
+ * Resolves the structural shape of a node, by its kind or, without one, by its fields.
+ *
+ * @param {WebServiceReturnSchema} schema - Schema node.
+ * @returns {NodeShape} Node shape.
+ */
+function shapeOf(schema: WebServiceReturnSchema): NodeShape {
+    return SHAPE_CHECKS.find(([, matches]) => matches(schema))?.[0] ?? 'unknown';
+}
 
-    if (schema.allownull) {
-        typeStr = `${typeStr} | null`;
-    }
+/**
+ * Renders a value node as its TypeScript primitive, with the same mapping the extractor uses.
+ *
+ * @param {WebServiceReturnSchema} schema - Value node.
+ * @returns {string} 'string', 'number' or 'boolean'.
+ */
+function renderValueNode(schema: WebServiceReturnSchema): string {
+    const value = schema as WebServiceValueSchema;
+    return value.primitiveType ?? resolvePrimitiveType(value.type);
+}
 
-    return typeStr;
+/**
+ * Checks whether a rendered type needs Array<...> instead of the [] suffix.
+ *
+ * @param {string} typeStr - Rendered element type.
+ * @returns {boolean} True for multi-line, object or union types.
+ */
+function isCompoundType(typeStr: string): boolean {
+    return /[\n;|]/.test(typeStr);
+}
+
+/**
+ * Renders an array node.
+ *
+ * @param {WebServiceReturnSchema} schema - Array node.
+ * @param {number} indentLevel - Indentation level of the node.
+ * @returns {string} TypeScript array type.
+ */
+function renderArrayNode(schema: WebServiceReturnSchema, indentLevel: number): string {
+    const inner = renderTypeNode((schema as WebServiceArraySchema).content, indentLevel);
+    return isCompoundType(inner) ? `Array<${inner}>` : `${inner}[]`;
+}
+
+/**
+ * Renders one property of an object node, with its JSDoc and optional marker.
+ *
+ * @param {string} name - Property name.
+ * @param {WebServiceReturnSchema} child - Property schema.
+ * @param {number} indentLevel - Indentation level of the property.
+ * @returns {string} Property declaration.
+ */
+function renderProperty(name: string, child: WebServiceReturnSchema, indentLevel: number): string {
+    const indent = INDENT.repeat(indentLevel);
+    const optMark = child.required === 1 ? '' : '?';
+    const rendered = renderTypeNode(child, indentLevel + 1);
+    return `${formatJsDoc(child.description, indent)}${indent}${formatPropertyName(name)}${optMark}: ${rendered};`;
+}
+
+/**
+ * Renders the properties of an object node, one per line.
+ *
+ * @param {Record<string, WebServiceReturnSchema> | undefined} keys - Object properties.
+ * @param {number} indentLevel - Indentation level of the properties.
+ * @returns {string} Property declarations, or an empty string without properties.
+ */
+function renderProperties(keys: Record<string, WebServiceReturnSchema> | undefined, indentLevel: number): string {
+    return Object.entries(keys ?? {})
+        .map(([name, child]) => renderProperty(name, child, indentLevel))
+        .join('\n');
+}
+
+/**
+ * Renders an object node as an inline type literal.
+ *
+ * @param {WebServiceReturnSchema} schema - Object node.
+ * @param {number} indentLevel - Indentation level of its properties.
+ * @returns {string} Type literal, or Record<string, unknown> without properties.
+ */
+function renderObjectNode(schema: WebServiceReturnSchema, indentLevel: number): string {
+    const props = renderProperties((schema as WebServiceObjectSchema).keys, indentLevel);
+    return props ? `{\n${props}\n${INDENT.repeat(Math.max(0, indentLevel - 1))}}` : 'Record<string, unknown>';
+}
+
+const NODE_RENDERERS: Record<NodeShape, (schema: WebServiceReturnSchema, indentLevel: number) => string> = {
+    object: renderObjectNode,
+    array: renderArrayNode,
+    value: renderValueNode,
+    unknown: () => 'unknown'
+};
+
+/**
+ * Recursively generates TypeScript type definition string from schema node.
+ *
+ * @param {WebServiceReturnSchema} schema - Schema node.
+ * @param {number} indentLevel - Indentation level of the node's properties.
+ * @returns {string} TypeScript type.
+ */
+function renderTypeNode(schema: WebServiceReturnSchema, indentLevel: number): string {
+    const typeStr = NODE_RENDERERS[shapeOf(schema)](schema, indentLevel);
+    return schema.allownull ? `${typeStr} | null` : typeStr;
 }
 
 /**
  * Checks whether a parameters schema has at least one required field.
  */
 export function hasRequiredParameters(schema: WebServiceSchema): boolean {
-    if (!schema.parameters || !schema.parameters.keys) {
-        return false;
-    }
-
-    return (Object.values(schema.parameters.keys) as WebServiceReturnSchema[]).some(
+    return (Object.values(schema.parameters?.keys ?? {}) as WebServiceReturnSchema[]).some(
         (child) => child.required === 1
     );
+}
+
+/**
+ * Emits a top-level interface with the given properties.
+ *
+ * @param {string} name - Interface name.
+ * @param {Record<string, WebServiceReturnSchema> | undefined} keys - Interface properties.
+ * @returns {string} Interface declaration.
+ */
+function emitInterface(name: string, keys: Record<string, WebServiceReturnSchema> | undefined): string {
+    const body = renderProperties(keys, 1);
+    return body ? `export interface ${name} {\n${body}\n}` : `export interface ${name} {}`;
+}
+
+/**
+ * Checks whether the returns schema is emitted as an interface. A nullable top-level object cannot
+ * be an interface; it falls through to a `type ... | null` alias.
+ *
+ * @param {WebServiceReturnSchema} returns - Returns schema.
+ * @returns {boolean} True for a non-nullable object.
+ */
+function isInterfaceReturn(returns: WebServiceReturnSchema): boolean {
+    return isObjectShape(returns) && !returns.allownull;
+}
+
+/**
+ * Emits the declaration of the returns type: an interface for objects, a type alias otherwise.
+ *
+ * @param {WebServiceReturnSchema | null | undefined} returns - Returns schema.
+ * @param {string} name - Type name.
+ * @returns {string} Returns declaration.
+ */
+function emitReturnsType(returns: WebServiceReturnSchema | null | undefined, name: string): string {
+    if (!returns) {
+        return `export type ${name} = unknown;`;
+    }
+    if (isInterfaceReturn(returns)) {
+        return emitInterface(name, (returns as WebServiceObjectSchema).keys);
+    }
+    return `export type ${name} = ${renderTypeNode(returns, 1)};`;
 }
 
 /**
@@ -116,63 +239,13 @@ export function hasRequiredParameters(schema: WebServiceSchema): boolean {
  */
 export function emitWebserviceCode(schema: WebServiceSchema): string {
     const pascalName = toFullPascalCase(schema.name);
-    const serviceJsDoc = formatJsDoc(schema.description);
-
-    // 1. Emit Parameters Interface
-    let paramsBody = '';
-    if (schema.parameters && schema.parameters.keys && Object.keys(schema.parameters.keys).length > 0) {
-        const entries = Object.entries(schema.parameters.keys) as [string, WebServiceReturnSchema][];
-        paramsBody = entries
-            .map(([propName, childSchema]) => {
-                const jsdoc = formatJsDoc(childSchema.description, '    ');
-                const isOptional = childSchema.required !== 1;
-                const optMark = isOptional ? '?' : '';
-                const rendered = renderTypeNode(childSchema, 2);
-                return `${jsdoc}    ${formatPropertyName(propName)}${optMark}: ${rendered};`;
-            })
-            .join('\n');
-    }
-
-    const paramsInterface =
-        paramsBody.length > 0
-            ? `export interface ${pascalName}Params {\n${paramsBody}\n}`
-            : `export interface ${pascalName}Params {}`;
-
-    // 2. Emit Returns Type / Interface
-    const returnsJsDoc = formatJsDoc(schema.returns?.description);
-    let returnsDeclaration = '';
-    // A nullable top-level object cannot be an interface; it falls through to a `type ... | null` alias.
-    if (schema.returns && (schema.returns.kind === 'object' || 'keys' in schema.returns) && !schema.returns.allownull) {
-        const objSchema = schema.returns as WebServiceObjectSchema;
-        const keys = objSchema.keys || {};
-        const entries = Object.entries(keys) as [string, WebServiceReturnSchema][];
-
-        if (entries.length > 0) {
-            const body = entries
-                .map(([propName, childSchema]) => {
-                    const jsdoc = formatJsDoc(childSchema.description, '    ');
-                    const isOptional = childSchema.required !== 1;
-                    const optMark = isOptional ? '?' : '';
-                    const rendered = renderTypeNode(childSchema, 2);
-                    return `${jsdoc}    ${formatPropertyName(propName)}${optMark}: ${rendered};`;
-                })
-                .join('\n');
-            returnsDeclaration = `${returnsJsDoc}export interface ${pascalName}Returns {\n${body}\n}`;
-        } else {
-            returnsDeclaration = `${returnsJsDoc}export interface ${pascalName}Returns {}`;
-        }
-    } else if (schema.returns) {
-        const rendered = renderTypeNode(schema.returns, 1);
-        returnsDeclaration = `${returnsJsDoc}export type ${pascalName}Returns = ${rendered};`;
-    } else {
-        returnsDeclaration = `${returnsJsDoc}export type ${pascalName}Returns = unknown;`;
-    }
-
-    // 3. Convenience Aliases
+    const returnsName = `${pascalName}Returns`;
+    const paramsInterface = emitInterface(`${pascalName}Params`, schema.parameters?.keys);
+    const returnsDeclaration = formatJsDoc(schema.returns?.description, '') + emitReturnsType(schema.returns, returnsName);
     const aliases = [
         `export type ${pascalName}Return = ${pascalName}Returns;`,
         `export type ${schema.name}_returns = ${pascalName}Returns;`
     ].join('\n');
 
-    return `${serviceJsDoc}${paramsInterface}\n\n${returnsDeclaration}\n\n${aliases}\n`;
+    return `${formatJsDoc(schema.description, '')}${paramsInterface}\n\n${returnsDeclaration}\n\n${aliases}\n`;
 }

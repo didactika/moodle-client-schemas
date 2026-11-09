@@ -157,4 +157,24 @@ describe('TypeScript Code Emitter', () => {
         });
         expect(code).toMatch(/export type LocalXFindReturns = \{[\s\S]*id: number;[\s\S]*\} \| null;/);
     });
+
+    it('should infer the node shape from its fields when kind is omitted, as the schema types allow', () => {
+        const code = emitWebserviceCode({
+            name: 'local_x_list',
+            parameters: { keys: { ids: { required: 1, content: { type: 'int' } } } },
+            returns: { content: { keys: { name: { type: 'text', required: 1 } } } }
+        } as never);
+        expect(code).toContain('    ids: number[];');
+        expect(code).toMatch(/export type LocalXListReturns = Array<\{\n {4}name: string;\n\}>;/);
+    });
+
+    it('should map value types without primitiveType like the extractor does (localisedfloat is a string)', () => {
+        const code = emitWebserviceCode({
+            name: 'local_x_price',
+            parameters: { keys: { amount: { kind: 'value', type: 'localisedfloat', required: 1 } } },
+            returns: { kind: 'value', type: 'float' }
+        } as never);
+        expect(code).toContain('    amount: string;');
+        expect(code).toContain('export type LocalXPriceReturns = number;');
+    });
 });

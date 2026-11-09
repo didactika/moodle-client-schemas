@@ -5,6 +5,31 @@ import { BarrelEmitterOptions, GeneratedServiceMetadata } from '../interfaces/ge
 const DEFAULT_IMPORT_SOURCE = '@didactika/moodle-client';
 
 /**
+ * Formats the description lines of a method JSDoc, followed by a blank comment line.
+ *
+ * @param {string | undefined} description - Service description.
+ * @returns {string[]} JSDoc lines, or none without description.
+ */
+function formatDescriptionLines(description: string | undefined): string[] {
+    const text = description?.trim();
+    if (!text) {
+        return [];
+    }
+    return [...text.split('\n').map((line) => `     * ${escapeJsDocText(line.trim())}`), '     *'];
+}
+
+/**
+ * Formats the optional ` - description` suffix of a JSDoc tag, on a single line.
+ *
+ * @param {string | undefined} description - Tag description.
+ * @returns {string} Suffix, or an empty string without description.
+ */
+function formatTagDescription(description: string | undefined): string {
+    const text = description?.replace(/\n/g, ' ').trim();
+    return text ? ` - ${escapeJsDocText(text)}` : '';
+}
+
+/**
  * Formats a multi-line JSDoc block for a generated webservice method.
  *
  * @param {GeneratedServiceMetadata} service - Service metadata
@@ -12,43 +37,55 @@ const DEFAULT_IMPORT_SOURCE = '@didactika/moodle-client';
  * @returns {string[]} Array of lines for the JSDoc comment
  */
 function formatMethodJsDoc(service: GeneratedServiceMetadata, pascalName: string): string[] {
-    const docLines: string[] = [];
-    docLines.push('    /**');
-
-    if (service.description && service.description.trim().length > 0) {
-        const descLines = service.description.trim().split('\n');
-        for (const dl of descLines) {
-            docLines.push(`     * ${escapeJsDocText(dl.trim())}`);
-        }
-        docLines.push('     *');
-    }
-
-    const paramTag = service.hasRequiredParams
-        ? `     * @param {${pascalName}Params} params`
-        : `     * @param {${pascalName}Params} [params]`;
-    const paramDesc = service.paramsDescription && service.paramsDescription.trim().length > 0
-        ? ` - ${escapeJsDocText(service.paramsDescription.replace(/\n/g, ' ').trim())}`
-        : '';
-    docLines.push(`${paramTag}${paramDesc}`);
-
-    docLines.push("     * @param {HttpMethod} [method] - Optional HTTP method override (defaults to the client's method)");
-
-    const returnDesc = service.returnsDescription && service.returnsDescription.trim().length > 0
-        ? ` - ${escapeJsDocText(service.returnsDescription.replace(/\n/g, ' ').trim())}`
-        : '';
-    docLines.push(`     * @returns {Promise<MoodleResponse<${pascalName}Returns>>}${returnDesc}`);
-
-    docLines.push('     */');
-    return docLines;
+    const paramName = service.hasRequiredParams ? 'params' : '[params]';
+    return [
+        '    /**',
+        ...formatDescriptionLines(service.description),
+        `     * @param {${pascalName}Params} ${paramName}${formatTagDescription(service.paramsDescription)}`,
+        "     * @param {HttpMethod} [method] - Optional HTTP method override (defaults to the client's method)",
+        `     * @returns {Promise<MoodleResponse<${pascalName}Returns>>}${formatTagDescription(service.returnsDescription)}`,
+        '     */'
+    ];
 }
 
 /**
- * Formats the module augmentation that attaches every generated service to MoodleClient.
+ * Formats the method of GeneratedMoodleServices for one service, with its JSDoc.
+ *
+ * @param {GeneratedServiceMetadata} service - Service metadata
+ * @returns {string[]} JSDoc and method signature lines
+ */
+function formatServiceMethod(service: GeneratedServiceMetadata): string[] {
+    const pascal = toFullPascalCase(service.name);
+    const optParam = service.hasRequiredParams ? '' : '?';
+    return [
+        ...formatMethodJsDoc(service, pascal),
+        `    ${service.name}(params${optParam}: ${pascal}Params, method?: HttpMethod): Promise<MoodleResponse<${pascal}Returns>>;`
+    ];
+}
+
+/**
+ * Formats the type imports of every service's Params and Returns.
+ *
+ * @param {GeneratedServiceMetadata} service - Service metadata
+ * @returns {string} Import statement
+ */
+function formatTypeImport(service: GeneratedServiceMetadata): string {
+    const pascal = toFullPascalCase(service.name);
+    return `import type { ${pascal}Params, ${pascal}Returns } from '${service.relativeImportPath}';`;
+}
+
+/**
+ * Formats the module augmentation that attaches every generated service to MoodleClient. Only when
+ * `augmentClient` is true are those methods merged into the MoodleClient of `importSource`.
  *
  * @param {string} importSource - Module whose MoodleClient is augmented
- * @returns {string[]} Lines of the declare module block
+ * @param {boolean | undefined} augmentClient - Whether to augment it
+ * @returns {string[]} Lines of the declare module block, or none
  */
-function formatClientAugmentation(importSource: string): string[] {
+function formatClientAugmentation(importSource: string, augmentClient: boolean | undefined): string[] {
+    if (augmentClient !== true) {
+        return [];
+    }
     return [
         `declare module "${importSource}" {`,
         '    interface MoodleClient extends GeneratedMoodleServices {}',
@@ -70,50 +107,20 @@ export function emitBarrelCode(
     services: GeneratedServiceMetadata[],
     options?: BarrelEmitterOptions
 ): string {
-    const importSource = options?.importSource ?? DEFAULT_IMPORT_SOURCE;
-    const lines: string[] = [];
-
-    lines.push(`import type { MoodleResponse, HttpMethod } from "${importSource}";`);
-
-    // 1. Re-export all webservice files
-    for (const service of services) {
-        lines.push(`export * from '${service.relativeImportPath}';`);
-    }
-
-    lines.push('');
-
-    // 2. Import types for GeneratedMoodleServices interface
-    for (const service of services) {
-        const pascal = toFullPascalCase(service.name);
-        lines.push(
-            `import type { ${pascal}Params, ${pascal}Returns } from '${service.relativeImportPath}';`
-        );
-    }
-
-    lines.push('');
-
-    // 3. GeneratedMoodleServices interface
-    lines.push('/**');
-    lines.push(' * Typed Moodle Web Service operations available on MoodleClient.');
-    lines.push(' */');
-    lines.push('export interface GeneratedMoodleServices {');
-
-    for (const service of services) {
-        const pascal = toFullPascalCase(service.name);
-        lines.push(...formatMethodJsDoc(service, pascal));
-        const optParam = service.hasRequiredParams ? '' : '?';
-        lines.push(
-            `    ${service.name}(params${optParam}: ${pascal}Params, method?: HttpMethod): Promise<MoodleResponse<${pascal}Returns>>;`
-        );
-    }
-
-    lines.push('}');
-    lines.push('');
-
-    // 4. Opt-in declaration merging with MoodleClient
-    if (options?.augmentClient === true) {
-        lines.push(...formatClientAugmentation(importSource));
-    }
-
-    return lines.join('\n');
+    const { importSource = DEFAULT_IMPORT_SOURCE, augmentClient } = options ?? {};
+    return [
+        `import type { MoodleResponse, HttpMethod } from "${importSource}";`,
+        ...services.map((service) => `export * from '${service.relativeImportPath}';`),
+        '',
+        ...services.map(formatTypeImport),
+        '',
+        '/**',
+        ' * Typed Moodle Web Service operations available on MoodleClient.',
+        ' */',
+        'export interface GeneratedMoodleServices {',
+        ...services.flatMap(formatServiceMethod),
+        '}',
+        '',
+        ...formatClientAugmentation(importSource, augmentClient)
+    ].join('\n');
 }
