@@ -3,7 +3,6 @@ import { spawn, ChildProcess } from 'child_process';
 import {
     BatchServiceItem,
     BatchStreamItem,
-    BatchFatalErrorPayload,
     BatchExecutionResult,
     BatchProcessState,
     BatchProgressListener,
@@ -106,23 +105,6 @@ function handleIncomingLine(
 }
 
 /**
- * Parses structured fatal error payload from stderr if available.
- *
- * @param {string} stderr - Raw stderr string.
- * @returns {BatchFatalErrorPayload | null} Parsed payload or null.
- */
-function parseFatalError(stderr: string): BatchFatalErrorPayload | null {
-    if (!stderr) {
-        return null;
-    }
-    try {
-        return JSON.parse(stderr.trim()) as BatchFatalErrorPayload;
-    } catch {
-        return null;
-    }
-}
-
-/**
  * Checks whether a given service item is still pending extraction.
  *
  * @param {BatchServiceItem} item - Candidate item.
@@ -156,65 +138,6 @@ function computeUncompletedItems(
 function getFirstPendingName(uncompleted: BatchServiceItem[]): string | undefined {
     const first = uncompleted[0];
     return first ? first.serviceName : undefined;
-}
-
-/**
- * Resolves culprit service name from fatal payload or first pending item.
- *
- * @param {BatchFatalErrorPayload | null} fatal - Fatal payload.
- * @param {BatchServiceItem[]} uncompleted - Pending items.
- * @returns {string | undefined} Service name or undefined.
- */
-function extractCrashedServiceName(
-    fatal: BatchFatalErrorPayload | null,
-    uncompleted: BatchServiceItem[]
-): string | undefined {
-    if (fatal && fatal.serviceName) {
-        return fatal.serviceName;
-    }
-    return getFirstPendingName(uncompleted);
-}
-
-/**
- * Resolves descriptive crash error message.
- *
- * @param {BatchFatalErrorPayload | null} fatal - Fatal error payload.
- * @param {number | null} code - Exit code.
- * @param {string} stderr - Stderr string.
- * @returns {string} Error message.
- */
-function resolveCrashMessage(
-    fatal: BatchFatalErrorPayload | null,
-    code: number | null,
-    stderr: string
-): string {
-    return fatal?.error ?? `Process terminated abnormally (code ${code}): ${stderr}`;
-}
-
-/**
- * Handles abnormal exit or crash of the batch child process.
- *
- * @param {number | null} code - Process exit code.
- * @param {string} stderr - Process stderr.
- * @param {BatchServiceItem[]} items - Dispatched items.
- * @param {BatchExecutionResult} result - Target result map.
- */
-function handleExitCrash(
-    code: number | null,
-    stderr: string,
-    items: BatchServiceItem[],
-    result: BatchExecutionResult
-): void {
-    const pending = computeUncompletedItems(items, result);
-    const fatal = parseFatalError(stderr);
-    const failedName = extractCrashedServiceName(fatal, pending);
-    if (failedName) {
-        result.errors.set(failedName, {
-            code: resolveErrorCode({ code: fatal?.errorCode }),
-            message: resolveCrashMessage(fatal, code, stderr)
-        });
-    }
-    result.uncompleted = computeUncompletedItems(items, result);
 }
 
 /**
@@ -330,24 +253,18 @@ function handleAbortedProcess(
 }
 
 /**
- * Handles termination of the batch child process.
+ * Handles termination of the batch child process. Every service without a result goes to the
+ * isolated fallback, including the one the process died on (die(), exit() or a fatal error): all
+ * services share the process, so the crash may come from state another service left behind, such
+ * as a stub declared by the JIT autoloader for a class that a later service loads for real. If the
+ * service also fails in isolation, that failure is its real error.
  *
- * @param {number | null} code - Exit code.
  * @param {BatchProcessState} state - Process state.
  * @param {BatchServiceItem[]} items - Items array.
  * @param {BatchExecutionResult} result - Result object.
  */
-function handleProcessClose(
-    code: number | null,
-    state: BatchProcessState,
-    items: BatchServiceItem[],
-    result: BatchExecutionResult
-): void {
+function handleProcessClose(state: BatchProcessState, items: BatchServiceItem[], result: BatchExecutionResult): void {
     if (handleAbortedProcess(state, items, result)) {
-        return;
-    }
-    if (code !== 0) {
-        handleExitCrash(code, state.stderr, items, result);
         return;
     }
     result.uncompleted = computeUncompletedItems(items, result);
@@ -360,7 +277,7 @@ function handleProcessClose(
  * @returns {BatchProcessState} Fresh state.
  */
 function createProcessState(timeoutMs: number): BatchProcessState {
-    return { stderr: '', timedOut: false, spawnError: null, settled: false, timeoutMs };
+    return { timedOut: false, spawnError: null, settled: false, timeoutMs };
 }
 
 /**
@@ -386,20 +303,20 @@ async function runBatchProcess(
 
     return new Promise((resolve) => {
         const child = spawn(binary, [getBatchCliExecutorPath(), '--moodle-root', moodlePath], {
-            stdio: ['pipe', 'pipe', 'pipe'],
+            stdio: ['pipe', 'pipe', 'ignore'],
             env: buildPhpEnv(options?.dataroot)
         });
         const watchdog = createIdleWatchdog(child, timeoutMs, state);
         const rl = readline.createInterface({ input: child.stdout! });
 
-        const finalize = (code: number | null): void => {
+        const finalize = (): void => {
             if (state.settled) {
                 return;
             }
             state.settled = true;
             watchdog.clear();
             rl.close();
-            handleProcessClose(code, state, items, result);
+            handleProcessClose(state, items, result);
             resolve(result);
         };
 
@@ -407,14 +324,11 @@ async function runBatchProcess(
             watchdog.reset();
             handleIncomingLine(line, result, items.length, onProgress);
         });
-        child.stderr?.on('data', (chunk) => {
-            state.stderr += chunk.toString();
-        });
         child.on('error', (err) => {
             state.spawnError = err;
-            finalize(null);
+            finalize();
         });
-        child.on('close', (code) => finalize(code));
+        child.on('close', finalize);
 
         pipeBatchInput(child, items);
     });

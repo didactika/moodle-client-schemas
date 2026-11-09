@@ -526,7 +526,7 @@ const { schemas, errors } = await extractWebservice({
 
 ### 4. Tuning Recovery for Large or Slow Codebases
 
-All services are introspected by a single streaming PHP batch process. If it crashes or a service stalls longer than `timeout`, the affected service is reported and the remaining ones are retried in isolated processes, at most `concurrency` at a time:
+All services are introspected by a single streaming PHP batch process. If it crashes, every service without a result is retried in an isolated process, including the one it crashed on, since the crash may come from state another service left in the shared process; a service that also fails alone reports that error. If a service stalls longer than `timeout`, that service is reported and the remaining ones are retried the same way. At most `concurrency` isolated processes run at a time:
 
 ```typescript
 const { schemas, errors } = await extractWebservice({

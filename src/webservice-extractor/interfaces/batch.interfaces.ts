@@ -60,19 +60,6 @@ export interface BatchStreamFailureItem {
 export type BatchStreamItem = BatchStreamSuccessItem | BatchStreamFailureItem;
 
 /**
- * Fatal crash payload emitted to STDERR by PHP shutdown handler on die()/exit().
- */
-export interface BatchFatalErrorPayload {
-    success: false;
-    serviceName?: string;
-    error: string;
-    /** Machine-readable WebServiceErrorCode emitted by the PHP runner */
-    errorCode?: string;
-    file?: string;
-    line?: number;
-}
-
-/**
  * Consolidated outcome of executing a batch streaming session.
  */
 export interface BatchExecutionResult {
@@ -98,7 +85,6 @@ export interface BatchProgressHandler {
  * Mutable state of a single batch PHP process run.
  */
 export interface BatchProcessState {
-    stderr: string;
     timedOut: boolean;
     spawnError: Error | null;
     settled: boolean;

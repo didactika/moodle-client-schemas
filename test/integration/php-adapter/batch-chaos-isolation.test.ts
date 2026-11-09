@@ -23,6 +23,34 @@ class chaos_decoy_service {
 }
 `;
         fs.writeFileSync(CHAOS_FILE, phpContent, 'utf-8');
+
+        // local_x_a uses local_x_helper without loading its file, so the JIT autoloader declares a stub
+        // with that name; local_x_b then loads the real class, which PHP cannot redeclare.
+        fs.mkdirSync(path.join(MOCK_MOODLE, 'local/x/classes/external'), { recursive: true });
+        fs.writeFileSync(path.join(MOCK_MOODLE, 'local/x/classes/external/a.php'), `<?php
+namespace local_x\\external;
+
+class a extends \\core_external\\external_api {
+    public static function execute_parameters() {
+        return new \\core_external\\external_function_parameters([]);
+    }
+
+    public static function execute_returns() {
+        return \\local_x_helper::b_returns();
+    }
+}
+`, 'utf-8');
+        fs.writeFileSync(path.join(MOCK_MOODLE, 'local/x/locallib.php'), `<?php
+class local_x_helper extends \\core_external\\external_api {
+    public static function b_parameters() {
+        return new \\core_external\\external_function_parameters([]);
+    }
+
+    public static function b_returns() {
+        return new \\core_external\\external_value(PARAM_TEXT, 'Label');
+    }
+}
+`, 'utf-8');
     });
 
     afterAll(() => {
@@ -68,6 +96,18 @@ class chaos_decoy_service {
 
         // 3. Zero uncompleted items remain
         expect(result.uncompleted.length).toBe(0);
+    });
+
+    it('retries in isolation the service a crash is blamed on, since another service may have caused it', async () => {
+        const items: BatchServiceItem[] = [
+            { serviceName: 'local_x_a', classFile: 'local/x/classes/external/a.php', classname: 'local_x\\external\\a', methodname: 'execute' },
+            { serviceName: 'local_x_b', classFile: 'local/x/locallib.php', classname: 'local_x_helper', methodname: 'b' }
+        ];
+
+        const result = await extractBatchSignatures(items, MOCK_MOODLE);
+
+        expect(result.errors.get('local_x_b')).toBeUndefined();
+        expect(result.signatures.get('local_x_b')?.returns).toMatchObject({ kind: 'value', type: 'text' });
     });
 
 });

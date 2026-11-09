@@ -3,39 +3,9 @@ declare(strict_types=1);
 
 error_reporting(0);
 
-$executionState = [
-    'activeService' => null,
-    'completed'     => false
-];
-
-register_shutdown_function(function () use (&$executionState) {
-    if (!$executionState['completed']) {
-        $buf = '';
-        while (ob_get_level() > 0) {
-            $buf .= ob_get_clean();
-        }
-        $errorMsg = 'Premature termination or die()';
-        $trimmedBuf = trim($buf);
-        if ($trimmedBuf !== '') {
-            $errorMsg .= ': ' . $trimmedBuf;
-        }
-
-        $lastErr = error_get_last();
-        if ($lastErr !== null && in_array($lastErr['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR])) {
-            $errorMsg = 'Fatal PHP Error: ' . $lastErr['message'];
-        }
-
-        $payload = [
-            'success'     => false,
-            'serviceName' => $executionState['activeService'],
-            'error'       => $errorMsg,
-            'errorCode'   => 'INTROSPECTION_FAILED'
-        ];
-
-        fwrite(STDERR, json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-        exit(3);
-    }
-});
+// A service that dies (die(), exit() or a fatal error) ends the batch without a line of its own. The
+// caller retries every service without a line, that one included, in its own process, so a crash
+// caused by state another service left behind does not count against it.
 
 /**
  * Parses CLI arguments into an associative map.
@@ -128,7 +98,6 @@ function resolve_service_filepath(object $cfg, string $moodleRoot, string $clean
 // 1. Validate CLI options
 $options = parse_batch_cli_arguments($argv);
 if (empty($options['moodle-root'])) {
-    $executionState['completed'] = true;
     fwrite(STDERR, json_encode(['success' => false, 'error' => 'Missing required parameter: --moodle-root']));
     exit(1);
 }
@@ -173,13 +142,11 @@ foreach ($safeCoreLibraries as $coreLibPath) {
 // 4. Read STDIN
 $stdinContent = file_get_contents('php://stdin');
 if ($stdinContent === false || trim($stdinContent) === '') {
-    $executionState['completed'] = true;
     exit(0);
 }
 
 $items = json_decode($stdinContent, true);
 if (!is_array($items)) {
-    $executionState['completed'] = true;
     fwrite(STDERR, json_encode(['success' => false, 'error' => 'Invalid JSON input in STDIN']));
     exit(1);
 }
@@ -187,7 +154,6 @@ if (!is_array($items)) {
 // 5. Stream extraction loop
 foreach ($items as $item) {
     $serviceName = $item['serviceName'] ?? 'unknown';
-    $executionState['activeService'] = $serviceName;
 
     $file = $item['classFile'] ?? '';
     $class = $item['classname'] ?? '';
@@ -215,5 +181,4 @@ foreach ($items as $item) {
     }
 }
 
-$executionState['completed'] = true;
 exit(0);
