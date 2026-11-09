@@ -1,4 +1,4 @@
-import { Engine } from 'php-parser';
+import { Engine, Function as PhpFunction, Block } from 'php-parser';
 import { collectArrayVariableEntries } from '../../../../src/webservice-extractor/parser/array-variable-collector';
 import { extractEntryKey } from '../../../../src/webservice-extractor/parser/ast-utils';
 import { extractServices } from '../../../../src/webservice-extractor/extractor/service-extractor';
@@ -69,8 +69,15 @@ describe('Unit Test: array-variable-collector', () => {
         expect(keysOf("<?php $functions = ['a' => []];\n$functions = local_x_get_functions();")).toEqual([]);
     });
 
-    it('returns nothing for non-program input', () => {
+    it('returns nothing for input without statements', () => {
         expect(collectArrayVariableEntries({ kind: 'array' } as never, 'functions')).toEqual([]);
+        expect(collectArrayVariableEntries(null as never, 'functions')).toEqual([]);
+    });
+
+    it('reads the variable inside a function body', () => {
+        const program = engine.parseCode("<?php function f() { if ($c) { return $c; } else { $info = ['a' => 'x']; }\n$info['b'] = 'y'; }", '');
+        const body = (program.children[0] as PhpFunction).body as Block;
+        expect(collectArrayVariableEntries(body, 'info').map(extractEntryKey)).toEqual(['a', 'b']);
     });
 
     it('extracts complete services from element assignments', () => {

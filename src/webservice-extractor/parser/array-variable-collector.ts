@@ -13,7 +13,7 @@ import {
     ExpressionStatement
 } from 'php-parser';
 import { TrackedArrayState } from '../interfaces/ast/array-variable.interfaces';
-import { isProgram, extractEntryKey } from './ast-utils';
+import { extractEntryKey } from './ast-utils';
 
 type StatementHandler = (node: Node, state: TrackedArrayState) => void;
 type AssignHandler = (assign: Assign, state: TrackedArrayState) => void;
@@ -342,6 +342,18 @@ function replayStatements(statements: Node[], state: TrackedArrayState): void {
     }
 }
 
+const STATEMENT_SCOPES = new Set(['program', 'block']);
+
+/**
+ * Reads the statements of a Program or of a function or method body; anything else has none.
+ *
+ * @param {Program | Block | Node | null} scope - Node to read.
+ * @returns {Node[]} Statements in source order.
+ */
+function scopeStatements(scope: Program | Block | Node | null): Node[] {
+    return scope && STATEMENT_SCOPES.has(scope.kind) ? (scope as Block).children : [];
+}
+
 /**
  * Statically computes the final string-keyed entries of a PHP array variable after a file runs,
  * following every way Moodle plugins build `$functions`:
@@ -359,15 +371,15 @@ function replayStatements(statements: Node[], state: TrackedArrayState): void {
  * collectArrayVariableEntries(ast, 'functions').map(extractEntryKey); // ['b', 'c', 'd', 'e']
  * ```
  *
- * @param {Program | Node} program - Root Program AST node.
+ * It also reads a variable built inside a function or method, from its body (e.g. `$info` in
+ * Moodle 2.5 `get_plugin_types()`).
+ *
+ * @param {Program | Block | Node} scope - Root Program AST node, or the body of a function or method.
  * @param {string} variableName - Variable name without '$' (e.g. 'functions').
  * @returns {Entry[]} Final entries in PHP insertion order.
  */
-export function collectArrayVariableEntries(program: Program | Node, variableName: string): Entry[] {
-    if (!isProgram(program)) {
-        return [];
-    }
+export function collectArrayVariableEntries(scope: Program | Block | Node, variableName: string): Entry[] {
     const state: TrackedArrayState = { variableName, entries: new Map() };
-    replayStatements(program.children, state);
+    replayStatements(scopeStatements(scope), state);
     return [...state.entries.values()];
 }

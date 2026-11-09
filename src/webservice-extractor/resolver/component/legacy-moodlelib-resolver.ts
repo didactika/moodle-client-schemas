@@ -3,11 +3,12 @@ import path from 'path';
 import AstParser from '../../parser/ast-parser';
 import { trimPhpFunction } from '../../scanner/scanner';
 import { isProgram, extractEntryKey } from '../../parser/ast-utils';
+import { collectArrayVariableEntries } from '../../parser/array-variable-collector';
 import {
     Node,
     Function as PhpFunction,
     Entry,
-    Array as PhpArray,
+    Block,
     PropertyLookup,
     String as PhpString,
     Bin as PhpBin,
@@ -154,126 +155,12 @@ function findFunctionNode(children: Node[], fnName: string): PhpFunction | null 
 }
 
 /**
- * Checks if statement assigns to $info variable.
- *
- * @param {Node} stmt - Candidate statement.
- * @returns {boolean} True if left is $info.
- */
-function isInfoAssignment(stmt: Node): boolean {
-    const assign = (stmt as { expression?: { left?: { name?: string } } }).expression;
-    return assign?.left?.name === 'info';
-}
-
-/**
- * Extracts right side expression from statement node.
- *
- * @param {Node} stmt - Statement node.
- * @returns {Node | undefined} Right node.
- */
-function extractAssignRight(stmt: Node): Node | undefined {
-    const expr = (stmt as { expression?: { right?: Node } }).expression;
-    return expr?.right;
-}
-
-/**
- * Checks if a node is an AST array kind.
- *
- * @param {Node | undefined} node - Node to check.
- * @returns {boolean} True if array.
- */
-function isArrayNode(node: Node | undefined): boolean {
-    return Boolean(node && node.kind === 'array');
-}
-
-/**
- * Extracts right-side array from statement if it assigns to $info.
- *
- * @param {Node} stmt - Statement node.
- * @returns {PhpArray | null} Found array or null.
- */
-function extractRightArrayIfInfo(stmt: Node): PhpArray | null {
-    if (!isInfoAssignment(stmt)) {
-        return null;
-    }
-    const right = extractAssignRight(stmt);
-    return isArrayNode(right) ? (right as PhpArray) : null;
-}
-
-/**
- * Searches statements inside an if block for the $info array.
- *
- * @param {Node[]} ifChildren - Statements inside if block.
- * @returns {PhpArray | null} Found array or null.
- */
-function searchIfBodyForArray(ifChildren: Node[]): PhpArray | null {
-    for (const stmt of ifChildren) {
-        const arr = extractRightArrayIfInfo(stmt);
-        if (arr) {
-            return arr;
-        }
-    }
-    return null;
-}
-
-/**
- * Extracts statement children from an if AST node body.
- *
- * @param {Node} child - Node to evaluate.
- * @returns {Node[]} Children statement array.
- */
-function extractIfChildren(child: Node): Node[] {
-    const body = (child as { body?: { children?: Node[] } }).body;
-    return body && Array.isArray(body.children) ? body.children : [];
-}
-
-/**
- * Locates the $info array inside an if block in get_plugin_types.
- *
- * @param {Node} child - Node to evaluate.
- * @returns {PhpArray | null} Array node or null.
- */
-function findArrayInIfNode(child: Node): PhpArray | null {
-    if (child.kind !== 'if') {
-        return null;
-    }
-    return searchIfBodyForArray(extractIfChildren(child));
-}
-
-/**
- * Searches statements inside function body for the $info array definition.
- *
- * @param {Node[]} body - Statements array.
- * @returns {PhpArray | null} Found array or null.
- */
-function searchBodyForInfoArray(body: Node[]): PhpArray | null {
-    for (const child of body) {
-        const found = findArrayInIfNode(child);
-        if (found) {
-            return found;
-        }
-    }
-    return null;
-}
-
-/**
- * Searches statements inside function body for the $info array definition.
- *
- * @param {PhpFunction} fnNode - Function node.
- * @returns {PhpArray | null} Found array or null.
- */
-function findInfoArray(fnNode: PhpFunction): PhpArray | null {
-    const body = fnNode.body?.children ?? [];
-    return searchBodyForInfoArray(body);
-}
-
-/**
  * Processes a single entry from $info array and adds to map.
  *
  * @param {Map<string, string>} map - Target map.
- * @param {unknown} item - Entry node.
+ * @param {Entry} entry - Entry node.
  */
-function addInfoEntry(map: Map<string, string>, item: unknown): void {
-    const entry = item as Entry;
+function addInfoEntry(map: Map<string, string>, entry: Entry): void {
     const key = extractEntryKey(entry);
     const pathVal = normalizeRelativePath(entry.value);
     if (key && pathVal) {
@@ -282,26 +169,17 @@ function addInfoEntry(map: Map<string, string>, item: unknown): void {
 }
 
 /**
- * Iterates through info array items.
+ * Populates map with the plugin types `get_plugin_types()` puts in `$info`, wherever it builds the
+ * array (inside `if (!$info)` up to 2.4, in the `else` of the cache check in 2.5) and with
+ * `$info['local']`, which is added after the array. Subplugin types, added in a loop, come from
+ * the subcomponent resolver.
  *
  * @param {Map<string, string>} map - Target map.
- * @param {unknown[]} items - Items array.
+ * @param {PhpFunction} fnNode - The get_plugin_types function node.
  */
-function iterateInfoItems(map: Map<string, string>, items: unknown[]): void {
-    for (const item of items) {
-        addInfoEntry(map, item);
-    }
-}
-
-/**
- * Populates map with plugin types from entries of $info array.
- *
- * @param {Map<string, string>} map - Target map.
- * @param {PhpArray | null} arrayNode - AST array node.
- */
-function populateInfoEntries(map: Map<string, string>, arrayNode: PhpArray | null): void {
-    if (arrayNode && Array.isArray(arrayNode.items)) {
-        iterateInfoItems(map, arrayNode.items);
+function populateInfoEntries(map: Map<string, string>, fnNode: PhpFunction): void {
+    for (const entry of collectArrayVariableEntries(fnNode.body as Block, 'info')) {
+        addInfoEntry(map, entry);
     }
 }
 
@@ -385,8 +263,7 @@ export async function resolveLegacyMoodlelibComponents(moodlePath: string): Prom
     const fnNode = getFunctionNodeFromAst(ast, filePath);
 
     const map = new Map<string, string>();
-    map.set('local', 'local');
-    populateInfoEntries(map, findInfoArray(fnNode));
+    populateInfoEntries(map, fnNode);
 
     return map;
 }

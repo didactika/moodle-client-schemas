@@ -37,6 +37,17 @@ describe('Unit Test: class-component-resolver (Moodle 2.6 - 3.7)', () => {
         expect(map.get('editor')).toBe('lib/editor');
     });
 
+    it.each(['component2.6.php', 'component3.7.php'])('adds theme and local, which %s sets outside the array', async (fixture) => {
+        const fixtureContent = await fs.readFile(path.join(fixturesDir, fixture), 'utf-8');
+        await fs.writeFile(path.join(mockMoodlePath, 'lib/classes/component.php'), fixtureContent, 'utf-8');
+
+        const map = await resolveClassComponents(mockMoodlePath);
+
+        expect(map.get('theme')).toBe('theme');
+        expect(map.get('local')).toBe('local');
+        expect([...map.keys()].slice(-2)).toEqual(['theme', 'local']);
+    });
+
     it('should parse real component2.6.php fixture and extract accurate plugintypes map', async () => {
         const fixtureContent = await fs.readFile(path.join(fixturesDir, 'component2.6.php'), 'utf-8');
         await fs.writeFile(path.join(mockMoodlePath, 'lib/classes/component.php'), fixtureContent, 'utf-8');

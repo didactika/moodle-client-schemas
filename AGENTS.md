@@ -155,9 +155,9 @@ src/
     │   ├── component-resolver.ts Resolves component directories across Moodle 2.x - 5.x
     │   ├── version-resolver.ts   Detects Moodle release version from version.php
     │   └── component/
-    │       ├── class-component-resolver.ts
+    │       ├── class-component-resolver.ts   Plugin types from core_component::fetch_plugintypes() (2.6 - 3.7)
     │       ├── json-component-resolver.ts
-    │       ├── legacy-moodlelib-resolver.ts
+    │       ├── legacy-moodlelib-resolver.ts  Plugin types from get_plugin_types() in lib/moodlelib.php (2.0 - 2.5)
     │       ├── subcomponent-resolver.ts  Subplugin types from db/subplugins.json or db/subplugins.php
     │       └── subsystem-resolver.ts
     ├── scanner/
@@ -194,7 +194,7 @@ npm run typecheck          # Type check entire codebase with tsc --noEmit
 npm run format             # Format source files with Prettier
 npm run test:unit          # Run unit test suites
 npm run test:coverage      # Run test suites with coverage report
-npm test                   # Run full verification (45 unit & integration test suites, 326 tests)
+npm test                   # Run full verification (45 unit & integration test suites, 331 tests)
 ```
 
 ## Gotchas & Rules

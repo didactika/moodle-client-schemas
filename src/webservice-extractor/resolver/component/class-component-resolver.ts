@@ -1,11 +1,12 @@
 import { getAst } from '../../cache/ast-manager';
 import { isProgram, extractEntryKey } from '../../parser/ast-utils';
+import { collectArrayVariableEntries } from '../../parser/array-variable-collector';
 import {
     Node,
     Class as PhpClass,
     Method,
     Entry,
-    Array as PhpArray,
+    Block,
     PropertyLookup,
     String as PhpString,
     Bin as PhpBin,
@@ -180,66 +181,6 @@ function findMethodNode(bodyElements: Node[], methodName: string): Method | null
 }
 
 /**
- * Safely extracts assign expression from statement node.
- *
- * @param {Node} stmt - Statement node.
- * @returns {{ right?: Node } | null} Expression or null.
- */
-function extractAssignExpression(stmt: Node): { right?: Node } | null {
-    const expr = (stmt as { expression?: { right?: Node } }).expression;
-    return expr || null;
-}
-
-/**
- * Checks if a node is an AST array kind.
- *
- * @param {Node | undefined} node - Node to check.
- * @returns {boolean} True if array.
- */
-function isArrayKind(node: Node | undefined): boolean {
-    return Boolean(node && node.kind === 'array');
-}
-
-/**
- * Extracts right-side Array node from an assignment statement if present.
- *
- * @param {Node} stmt - Statement node.
- * @returns {PhpArray | null} Found array node or null.
- */
-function extractRightArray(stmt: Node): PhpArray | null {
-    const expr = extractAssignExpression(stmt);
-    const right = expr?.right;
-    return isArrayKind(right) ? (right as PhpArray) : null;
-}
-
-/**
- * Iterates through statement list looking for an array node.
- *
- * @param {Node[]} statements - Array of statements.
- * @returns {PhpArray | null} Found array node or null.
- */
-function searchStatementsForArray(statements: Node[]): PhpArray | null {
-    for (const stmt of statements) {
-        const arr = extractRightArray(stmt);
-        if (arr) {
-            return arr;
-        }
-    }
-    return null;
-}
-
-/**
- * Extracts the first array node found in a method's body statements.
- *
- * @param {Method} method - Method AST node.
- * @returns {PhpArray | null} Found array node or null.
- */
-function findArrayInMethod(method: Method): PhpArray | null {
-    const statements = method.body?.children ?? [];
-    return searchStatementsForArray(statements);
-}
-
-/**
  * Processes a single plugin type array entry and adds it to the map.
  *
  * @param {Map<string, string>} map - Target map.
@@ -254,39 +195,18 @@ function addPluginEntry(map: Map<string, string>, entry: Entry): void {
 }
 
 /**
- * Iterates through plugin entry items.
+ * Populates map with the plugin types `fetch_plugintypes()` puts in `$types`: the array, then
+ * `theme` and `local`, which are added after it. With `$CFG->themedir` unknown, `theme` takes its
+ * default `theme` folder. Subplugin types, added in a loop, come from the subcomponent resolver.
  *
  * @param {Map<string, string>} map - Target map.
- * @param {unknown[]} items - Items array.
+ * @param {PhpClass} classNode - The core_component class node.
  */
-function iteratePluginItems(map: Map<string, string>, items: unknown[]): void {
-    for (const item of items) {
-        addPluginEntry(map, item as Entry);
+function populatePlugintypes(map: Map<string, string>, classNode: PhpClass): void {
+    const method = findMethodNode(classNode.body, 'fetch_plugintypes');
+    for (const entry of collectArrayVariableEntries(method?.body as Block, 'types')) {
+        addPluginEntry(map, entry);
     }
-}
-
-/**
- * Populates map with plugin types extracted from array entries.
- *
- * @param {Map<string, string>} map - Target map.
- * @param {PhpArray | null} arrayNode - AST array node.
- */
-function populatePlugintypes(map: Map<string, string>, arrayNode: PhpArray | null): void {
-    if (arrayNode && Array.isArray(arrayNode.items)) {
-        iteratePluginItems(map, arrayNode.items);
-    }
-}
-
-/**
- * Extracts array node from a specified method in a class.
- *
- * @param {PhpClass} classNode - Class node.
- * @param {string} methodName - Method name.
- * @returns {PhpArray | null} Array node or null.
- */
-function extractMethodArray(classNode: PhpClass, methodName: string): PhpArray | null {
-    const method = findMethodNode(classNode.body, methodName);
-    return method ? findArrayInMethod(method) : null;
 }
 
 import { findFirstFile } from '../../scanner/scanner';
@@ -337,6 +257,6 @@ export async function resolveClassComponents(moodlePath: string): Promise<Map<st
     }
 
     const map = new Map<string, string>();
-    populatePlugintypes(map, extractMethodArray(classNode, 'fetch_plugintypes'));
+    populatePlugintypes(map, classNode);
     return map;
 }

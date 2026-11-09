@@ -37,6 +37,60 @@ describe('Unit Test: legacy-moodlelib-resolver (Moodle 2.0 - 2.5)', () => {
         expect(map.get('local')).toBe('local');
     });
 
+    it('reads the plugin types that Moodle 2.5 declares in the else branch of its cache check', async () => {
+        await fs.writeFile(path.join(mockMoodlePath, 'lib/moodlelib.php'), `<?php
+function get_plugin_types($fullpaths=true) {
+    global $CFG;
+
+    $cache = cache::make('core', 'plugintypes');
+
+    if ($fullpaths) {
+        $cached = $cache->get(1);
+    } else {
+        $cached = $cache->get(0);
+    }
+
+    if ($cached !== false) {
+        return $cached;
+
+    } else {
+        $info = array('qtype'         => 'question/type',
+                      'mod'           => 'mod',
+                      'tool'          => $CFG->admin.'/tool',
+                      'theme'         => 'theme',
+        );
+
+        $subpluginowners = array_values(get_plugin_list('mod'));
+        foreach ($subpluginowners as $ownerdir) {
+            if (file_exists("$ownerdir/db/subplugins.php")) {
+                $subplugins = array();
+                include("$ownerdir/db/subplugins.php");
+                foreach ($subplugins as $subtype=>$dir) {
+                    $info[$subtype] = $dir;
+                }
+            }
+        }
+
+        // local is always last!
+        $info['local'] = 'local';
+
+        $cache->set(0, $info);
+        return $info;
+    }
+}
+`, 'utf-8');
+
+        const map = await resolveLegacyMoodlelibComponents(mockMoodlePath);
+
+        expect(Object.fromEntries(map)).toEqual({
+            qtype: 'question/type',
+            mod: 'mod',
+            tool: 'admin/tool',
+            theme: 'theme',
+            local: 'local'
+        });
+    });
+
     it('should throw descriptive error when lib/moodlelib.php is missing', async () => {
         await expect(resolveLegacyMoodlelibComponents('./non_existent_path')).rejects.toThrow(
             /Unable to load legacy moodlelib from/

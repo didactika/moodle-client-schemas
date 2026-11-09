@@ -7,6 +7,30 @@ import { ObjectSchemaNode, ValueSchemaNode, ArraySchemaNode } from '../../../src
 
 const MOCK_MOODLE_DIR = path.resolve(__dirname, '../../fixtures/mock_moodle');
 
+/**
+ * Copies the mock Moodle to a temporary folder as a Moodle 3.5, which declares its plugin types in
+ * lib/classes/component.php instead of lib/components.json.
+ */
+function copyAsMoodle35(prefix: string): string {
+    const moodleCopy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), prefix)), 'moodle');
+    fs.cpSync(MOCK_MOODLE_DIR, moodleCopy, { recursive: true });
+    fs.rmSync(path.join(moodleCopy, 'lib/components.json'));
+    fs.writeFileSync(path.join(moodleCopy, 'version.php'), `<?php
+defined('MOODLE_INTERNAL') || die();
+
+$version  = 2018051700.00;
+$release  = '3.5 (Build: 20180517)';
+$branch   = '35';
+$maturity = MATURITY_STABLE;
+`);
+    fs.mkdirSync(path.join(moodleCopy, 'lib/classes'));
+    fs.copyFileSync(
+        path.resolve(__dirname, '../../fixtures/component-resolver/component3.7.php'),
+        path.join(moodleCopy, 'lib/classes/component.php')
+    );
+    return moodleCopy;
+}
+
 describe('Integration E2E: extractWebservice (Live Pipeline with Mock Moodle Fixture)', () => {
 
     it('should scan services.php, resolve class, execute PHP adapter and return schemas in memory', async () => {
@@ -336,22 +360,7 @@ class get_initial extends external_api {
         let moodleCopy: string;
 
         beforeAll(() => {
-            moodleCopy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'subplugins_moodle_')), 'moodle');
-            fs.cpSync(MOCK_MOODLE_DIR, moodleCopy, { recursive: true });
-            fs.rmSync(path.join(moodleCopy, 'lib/components.json'));
-            fs.writeFileSync(path.join(moodleCopy, 'version.php'), `<?php
-defined('MOODLE_INTERNAL') || die();
-
-$version  = 2018051700.00;
-$release  = '3.5 (Build: 20180517)';
-$branch   = '35';
-$maturity = MATURITY_STABLE;
-`);
-            fs.mkdirSync(path.join(moodleCopy, 'lib/classes'));
-            fs.copyFileSync(
-                path.resolve(__dirname, '../../fixtures/component-resolver/component3.7.php'),
-                path.join(moodleCopy, 'lib/classes/component.php')
-            );
+            moodleCopy = copyAsMoodle35('subplugins_moodle_');
             fs.writeFileSync(path.join(moodleCopy, 'mod/sample/db/subplugins.php'), `<?php
 $subplugins = array('samplesource' => 'mod/sample/source');
 `);
@@ -413,6 +422,79 @@ class samplesource_remote_external extends \\core_external\\external_api {
             expect(errors).toEqual([]);
             expect(schemas.map((s) => s.name).sort()).toEqual([
                 'mod_sample_get_items', 'samplesource_remote_get_label', 'samplesource_remote_get_status'
+            ]);
+        });
+    });
+
+    describe('with Moodle < 3.8 local and theme plugins, whose types are added outside the plugin types array', () => {
+        let moodleCopy: string;
+
+        beforeAll(() => {
+            moodleCopy = copyAsMoodle35('local_theme_moodle_');
+            const localDir = path.join(moodleCopy, 'local/sample');
+            fs.mkdirSync(path.join(localDir, 'db'), { recursive: true });
+            fs.writeFileSync(path.join(localDir, 'db/services.php'), `<?php
+$functions = array(
+    'local_sample_get_label' => array(
+        'classname'   => 'local_sample_external',
+        'methodname'  => 'get_label',
+        'description' => 'Class in the externallib.php of a local plugin',
+        'type'        => 'read'
+    )
+);
+`);
+            fs.writeFileSync(path.join(localDir, 'externallib.php'), `<?php
+class local_sample_external extends \\core_external\\external_api {
+    public static function get_label_parameters() {
+        return new \\core_external\\external_function_parameters([]);
+    }
+
+    public static function get_label_returns() {
+        return new \\core_external\\external_value(PARAM_TEXT, 'Label');
+    }
+}
+`);
+            const themeDir = path.join(moodleCopy, 'theme/sample');
+            fs.mkdirSync(path.join(themeDir, 'db'), { recursive: true });
+            fs.mkdirSync(path.join(themeDir, 'classes/external'), { recursive: true });
+            fs.writeFileSync(path.join(themeDir, 'db/services.php'), `<?php
+$functions = array(
+    'theme_sample_get_colour' => array(
+        'classname'   => 'theme_sample\\external\\get_colour',
+        'description' => 'Namespaced class of a theme',
+        'type'        => 'read'
+    )
+);
+`);
+            fs.writeFileSync(path.join(themeDir, 'classes/external/get_colour.php'), `<?php
+namespace theme_sample\\external;
+
+use core_external\\external_api;
+use core_external\\external_function_parameters;
+use core_external\\external_value;
+
+class get_colour extends external_api {
+    public static function execute_parameters(): external_function_parameters {
+        return new external_function_parameters([]);
+    }
+
+    public static function execute_returns(): external_value {
+        return new external_value(PARAM_TEXT, 'Colour');
+    }
+}
+`);
+        });
+
+        afterAll(() => {
+            fs.rmSync(path.dirname(moodleCopy), { recursive: true, force: true });
+        });
+
+        it('resolves their classes like Moodle does', async () => {
+            const { schemas, errors } = await extractWebservice({ moodlePath: moodleCopy, services: ['*'] });
+
+            expect(errors).toEqual([]);
+            expect(schemas.map((s) => s.name).sort()).toEqual([
+                'local_sample_get_label', 'mod_sample_get_items', 'theme_sample_get_colour'
             ]);
         });
     });
