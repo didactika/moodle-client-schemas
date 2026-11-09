@@ -191,7 +191,9 @@ describe('Unit Test: strict signature introspection', () => {
     });
 
     const runsAsRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-    (runsAsRoot ? it.skip : it)('reports an unreadable class file as PERMISSION_DENIED', async () => {
+    // chmod 0o000 does not stop root from reading, and on Windows it does not stop anyone.
+    const chmodBlocksReads = !runsAsRoot && process.platform !== 'win32';
+    (chmodBlocksReads ? it : it.skip)('reports an unreadable class file as PERMISSION_DENIED', async () => {
         const locked = path.join(moodleRoot, 'local/strict/classes/external/locked.php');
         fs.writeFileSync(locked, '<?php class locked {}');
         fs.chmodSync(locked, 0o000);

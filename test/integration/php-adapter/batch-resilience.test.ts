@@ -94,9 +94,9 @@ describe('Integration Test: batch runner resilience', () => {
     it('does not count a slow Moodle boot against the timeout of the first service', async () => {
         // The sandbox loads lib/setuplib.php while it boots, before the first service.
         fs.mkdirSync(path.join(moodleRoot, 'lib'));
-        fs.writeFileSync(path.join(moodleRoot, 'lib/setuplib.php'), '<?php\nusleep(1500000);\n');
+        fs.writeFileSync(path.join(moodleRoot, 'lib/setuplib.php'), '<?php\nusleep(4000000);\n');
 
-        const result = await extractBatchSignatures([item('first', 'fast')], moodleRoot, 1000, undefined, { dataroot });
+        const result = await extractBatchSignatures([item('first', 'fast')], moodleRoot, 2500, undefined, { dataroot });
 
         expect(result.errors.get('first')).toBeUndefined();
         expect(result.signatures.has('first')).toBe(true);

@@ -117,7 +117,8 @@ $functions['mod_computed_two'] = $definition;
         }
     });
 
-    it('returns a structured error instead of rejecting when a services.php file cannot be read', async () => {
+    // chmod 0o000 does not stop anyone from reading a file on Windows.
+    (process.platform === 'win32' ? it.skip : it)('returns a structured error instead of rejecting when a services.php file cannot be read', async () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'unreadable_services_'));
         try {
             fs.cpSync(FIXTURE_MOODLE, root, { recursive: true });

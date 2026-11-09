@@ -3,6 +3,30 @@ import os from 'os';
 import path from 'path';
 import { findFiles, findFirstFile, trimPhpFunction } from '../../../../src/webservice-extractor/scanner/scanner';
 
+/** Path relative to root with forward slashes, as the expectations are written. */
+const relativePosix = (root: string, file: string): string => path.relative(root, file).split(path.sep).join('/');
+
+/** Directory link that needs no privilege: a junction on Windows, a symlink elsewhere. */
+const linkDirectory = (target: string, link: string): void => {
+    fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+};
+
+/** Windows only lets file symlinks be created with Developer Mode or as administrator. */
+function canLinkFiles(): boolean {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanner_probe_'));
+    try {
+        fs.writeFileSync(path.join(dir, 'target'), '');
+        fs.symlinkSync(path.join(dir, 'target'), path.join(dir, 'link'));
+        return true;
+    } catch {
+        return false;
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+const itWithFileLinks = canLinkFiles() ? it : it.skip;
+
 describe('Unit Test: scanner (Cross-Platform Node.js Filesystem Walker)', () => {
 
     describe('findFiles', () => {
@@ -65,7 +89,7 @@ describe('Unit Test: scanner (Cross-Platform Node.js Filesystem Walker)', () => 
 
             const results = await findFiles(root, ['*/db/services.php']);
 
-            expect(results.map(r => path.relative(root, r)).sort()).toEqual([
+            expect(results.map(r => relativePosix(root, r)).sort()).toEqual([
                 'cache/stores/custom/db/services.php',
                 'public/theme/other/db/services.php',
                 'theme/custom/db/services.php'
@@ -79,20 +103,20 @@ describe('Unit Test: scanner (Cross-Platform Node.js Filesystem Walker)', () => 
 
             const results = await findFiles(root, ['*/db/services.php']);
 
-            expect(results.map(r => path.relative(root, r))).toEqual(['local/x/db/services.php']);
+            expect(results.map(r => relativePosix(root, r))).toEqual(['local/x/db/services.php']);
         });
 
         it('follows symlinked plugin directories and reports them under the scanned root', async () => {
             touch(path.join(external, 'db/services.php'));
             fs.mkdirSync(path.join(root, 'local'));
-            fs.symlinkSync(external, path.join(root, 'local/linked'), 'dir');
+            linkDirectory(external, path.join(root, 'local/linked'));
 
             const results = await findFiles(root, ['*/db/services.php']);
 
             expect(results).toEqual([path.join(root, 'local/linked/db/services.php')]);
         });
 
-        it('follows symlinked files and skips dangling links', async () => {
+        itWithFileLinks('follows symlinked files and skips dangling links', async () => {
             touch(path.join(external, 'services.php'));
             fs.mkdirSync(path.join(root, 'local/x/db'), { recursive: true });
             fs.symlinkSync(path.join(external, 'services.php'), path.join(root, 'local/x/db/services.php'));
@@ -106,8 +130,8 @@ describe('Unit Test: scanner (Cross-Platform Node.js Filesystem Walker)', () => 
 
         it('terminates on symlink cycles and does not report the same tree twice', async () => {
             touch(path.join(root, 'local/x/db/services.php'));
-            fs.symlinkSync(root, path.join(root, 'local/x/loop'), 'dir');
-            fs.symlinkSync(path.join(root, 'local/x'), path.join(root, 'local/alias'), 'dir');
+            linkDirectory(root, path.join(root, 'local/x/loop'));
+            linkDirectory(path.join(root, 'local/x'), path.join(root, 'local/alias'));
 
             const results = await findFiles(root, ['*/db/services.php']);
 

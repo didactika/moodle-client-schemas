@@ -1,3 +1,4 @@
+import path from 'path';
 import fs from 'fs/promises';
 import { getAst, configureAstManager, clearAstCache } from '../../../../src/webservice-extractor/cache/ast-manager';
 import AstParser from '../../../../src/webservice-extractor/parser/ast-parser';
@@ -33,7 +34,8 @@ describe('Unit Test: ast-manager (In-Memory Execution Cache)', () => {
 
         const result = await getAst(relativePath, repoPath);
 
-        expect(fs.readFile).toHaveBeenCalledWith(expect.stringContaining(relativePath), 'utf-8');
+        // The path is joined with the platform separator.
+        expect(fs.readFile).toHaveBeenCalledWith(expect.stringContaining(path.normalize(relativePath)), 'utf-8');
         expect(mockParser.parse).toHaveBeenCalledWith(phpContent);
         expect(result).toEqual(parsedAst);
     });

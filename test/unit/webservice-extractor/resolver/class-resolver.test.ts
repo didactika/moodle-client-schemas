@@ -1,4 +1,5 @@
 import fs from 'fs';
+import path from 'path';
 import { resolveClass } from '../../../../src/webservice-extractor/resolver/class-resolver';
 import { MoodleService } from '../../../../src/webservice-extractor/interfaces/service-extractor.interfaces';
 import * as ComponentResolver from '../../../../src/webservice-extractor/resolver/component-resolver';
@@ -10,6 +11,9 @@ import format1PSR4 from '../../../fixtures/services/subplugins/format-1-PSR-4.js
 import format2PSR4Deep from '../../../fixtures/services/subplugins/format-2-PSR4-subnamespace-profundo.json';
 import format3ClasspathTrim from '../../../fixtures/services/subplugins/format-3-classpath_trim.json';
 import format4Legacy from '../../../fixtures/services/subplugins/format-4-legacy.json';
+
+/** The resolver joins paths with the platform separator; the expectations below use forward slashes. */
+const toPosix = (filePath: string): string => filePath.split(path.sep).join('/');
 
 jest.mock('fs');
 jest.mock('../../../../src/webservice-extractor/resolver/component-resolver');
@@ -94,7 +98,7 @@ describe('Unit Test: class-resolver', () => {
 
         it('should extract and resolve Format 4 (Traditional Legacy with Explicit Classpath for Airnotifier)', async () => {
             (fs.existsSync as jest.Mock).mockImplementation((filePath: string) => {
-                return filePath.includes('message/output/airnotifier/externallib.php');
+                return toPosix(filePath).includes('message/output/airnotifier/externallib.php');
             });
 
             const { services } = extractServices(format4Legacy);
@@ -118,7 +122,7 @@ describe('Unit Test: class-resolver', () => {
             };
 
             (fs.existsSync as jest.Mock).mockImplementation((filePath: string) => {
-                return filePath.includes('lib/classes/grades_external.php');
+                return toPosix(filePath).includes('lib/classes/grades_external.php');
             });
 
             const resolvedPath = await resolveClass(service, './src/tmp/moodle/v/5.0');
@@ -135,7 +139,7 @@ describe('Unit Test: class-resolver', () => {
             };
 
             (fs.existsSync as jest.Mock).mockImplementation((filePath: string) => {
-                return filePath.includes('lib/classes/grading_external.php');
+                return toPosix(filePath).includes('lib/classes/grading_external.php');
             });
 
             const resolvedPath = await resolveClass(service, './src/tmp/moodle/v/5.0');
@@ -187,7 +191,7 @@ describe('Unit Test: class-resolver', () => {
             };
 
             (fs.existsSync as jest.Mock).mockImplementation((filePath: string) => {
-                return filePath.includes('enrol/manual/externallib.php');
+                return toPosix(filePath).includes('enrol/manual/externallib.php');
             });
 
             const resolvedPath = await resolveClass(service, './src/tmp/moodle/v/4.5');
@@ -205,10 +209,10 @@ describe('Unit Test: class-resolver', () => {
             };
 
             (fs.existsSync as jest.Mock).mockImplementation((filePath: string) => {
-                if (filePath.includes('block/starredcourses/classes/external.php')) {
+                if (toPosix(filePath).includes('block/starredcourses/classes/external.php')) {
                     return false;
                 }
-                if (filePath.includes('blocks/starredcourses/classes/external.php')) {
+                if (toPosix(filePath).includes('blocks/starredcourses/classes/external.php')) {
                     return true;
                 }
                 return false;
@@ -229,7 +233,7 @@ describe('Unit Test: class-resolver', () => {
             };
 
             (fs.existsSync as jest.Mock).mockImplementation((filePath: string) => {
-                return !filePath.includes('invalid/broken/path.php');
+                return !toPosix(filePath).includes('invalid/broken/path.php');
             });
 
             const resolvedPath = await resolveClass(service, './src/tmp/moodle/v/4.5');
@@ -346,7 +350,7 @@ describe('Unit Test: class-resolver', () => {
             };
 
             (fs.existsSync as jest.Mock).mockImplementation((filePath: string) => {
-                return filePath.includes('message/output/popup/externallib.php');
+                return toPosix(filePath).includes('message/output/popup/externallib.php');
             });
 
             const resolvedPath = await resolveClass(service, './src/tmp/moodle/v/4.5');
@@ -451,7 +455,7 @@ describe('Unit Test: class-resolver', () => {
 
         it('should resolve core_external to lib/external/externallib.php when modern path exists', async () => {
             (fs.existsSync as jest.Mock).mockImplementation((filePath: string) => {
-                return filePath.includes('lib/external/externallib.php');
+                return toPosix(filePath).includes('lib/external/externallib.php');
             });
 
             const service: MoodleService = {
@@ -468,7 +472,7 @@ describe('Unit Test: class-resolver', () => {
 
         it('should resolve explicit classpath when file exists', async () => {
             (fs.existsSync as jest.Mock).mockImplementation((filePath: string) => {
-                return filePath.includes('enrol/externallib.php');
+                return toPosix(filePath).includes('enrol/externallib.php');
             });
 
             const service: MoodleService = {
