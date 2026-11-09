@@ -6,6 +6,7 @@ export {
     WebServiceExtractionError,
     ExtractWebserviceResult,
     WebServiceErrorCode,
+    InvalidMoodlePathReason,
     WebServiceProgress,
     ProgressOption
 } from './webservice-extractor/interfaces/schema-extractor.interfaces';

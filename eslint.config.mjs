@@ -27,7 +27,7 @@ export default tseslint.config(
     }
   },
   {
-    files: ['src/webservice-extractor/**/*.ts'],
+    files: ['src/**/*.ts'],
     rules: {
       'complexity': ['error', 3]
     }

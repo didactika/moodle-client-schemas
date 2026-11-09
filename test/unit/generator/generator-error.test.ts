@@ -98,6 +98,7 @@ describe('MoodleGeneratorError and Error Formatting', () => {
         it('should map INVALID_MOODLE_PATH with does not exist on disk to ERR_MOODLE_PATH_NOT_FOUND', () => {
             const mapped = mapExtractionErrorToGeneratorError({
                 code: 'INVALID_MOODLE_PATH',
+                reason: 'NOT_FOUND',
                 message: "The provided Moodle path does not exist on disk: '/invalid/path'"
             });
             expect(mapped.code).toBe('ERR_MOODLE_PATH_NOT_FOUND');
@@ -107,6 +108,7 @@ describe('MoodleGeneratorError and Error Formatting', () => {
         it('should map INVALID_MOODLE_PATH with multiple Moodle installations to ERR_MOODLE_PATH_MULTIPLE_INSTANCES', () => {
             const mapped = mapExtractionErrorToGeneratorError({
                 code: 'INVALID_MOODLE_PATH',
+                reason: 'MULTIPLE',
                 message: "The provided path contains multiple Moodle installations (found: m1, m2)."
             });
             expect(mapped.code).toBe('ERR_MOODLE_PATH_MULTIPLE_INSTANCES');
@@ -116,6 +118,7 @@ describe('MoodleGeneratorError and Error Formatting', () => {
         it('should map INVALID_MOODLE_PATH with no services.php to ERR_NO_SERVICES_FOUND', () => {
             const mapped = mapExtractionErrorToGeneratorError({
                 code: 'INVALID_MOODLE_PATH',
+                reason: 'NO_SERVICES',
                 message: 'The provided directory is not a valid Moodle codebase (no services.php files discovered): /path'
             });
             expect(mapped.code).toBe('ERR_NO_SERVICES_FOUND');
@@ -125,10 +128,26 @@ describe('MoodleGeneratorError and Error Formatting', () => {
         it('should map INVALID_MOODLE_PATH with missing version.php to ERR_MOODLE_PATH_NOT_ROOT', () => {
             const mapped = mapExtractionErrorToGeneratorError({
                 code: 'INVALID_MOODLE_PATH',
+                reason: 'NOT_ROOT',
                 message: 'The provided directory is not a valid Moodle codebase (no version.php found at root): /path'
             });
             expect(mapped.code).toBe('ERR_MOODLE_PATH_NOT_ROOT');
             expect(mapped.title).toBe('Invalid Moodle Root Directory');
+        });
+
+        it('should classify INVALID_MOODLE_PATH by its reason, not by the wording of its message', () => {
+            const mapped = mapExtractionErrorToGeneratorError({
+                code: 'INVALID_MOODLE_PATH',
+                reason: 'MULTIPLE',
+                message: 'A reworded message that names no known phrase'
+            });
+            expect(mapped.code).toBe('ERR_MOODLE_PATH_MULTIPLE_INSTANCES');
+        });
+
+        it('should point SERVICE_NOT_FOUND at the services option, not at a configuration file', () => {
+            const mapped = mapExtractionErrorToGeneratorError({ code: 'SERVICE_NOT_FOUND', message: 'No match' });
+            expect(mapped.action).toContain('"services"');
+            expect(mapped.action).not.toContain('moodle-client.config.json');
         });
     });
 });

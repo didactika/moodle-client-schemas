@@ -70,6 +70,7 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
         expect(result.errors).toHaveLength(1);
         expect(result.errors[0].code).toBe('INVALID_MOODLE_PATH');
         expect(result.errors[0].message).toContain('does not exist on disk');
+        expect(result.errors[0].reason).toBe('NOT_FOUND');
     });
 
     it('should report PHP_NOT_FOUND when PHP CLI is missing and request installation in English', async () => {
@@ -175,6 +176,7 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
         expect(result.errors).toHaveLength(1);
         expect(result.errors[0].code).toBe('INVALID_MOODLE_PATH');
         expect(result.errors[0].message).toContain('no services.php files discovered');
+        expect(result.errors[0].reason).toBe('NO_SERVICES');
     });
 
     it('should capture INTROSPECTION_FAILED error without throwing when single service execution fails', async () => {
@@ -346,6 +348,7 @@ describe('Unit Test: Environment Validations and Structured Error Reporting', ()
         expect(result.errors[0].code).toBe('INVALID_MOODLE_PATH');
         expect(result.errors[0].message).toContain('is not a direct Moodle root');
         expect(result.errors[0].message).toContain('mock_moodle');
+        expect(result.errors[0].reason).toBe('NOT_ROOT');
     });
 
     describe('when moodlePath is a folder named public', () => {

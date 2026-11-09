@@ -123,6 +123,7 @@ function classifyStatError(err: unknown, moodlePath: string): WebServiceExtracti
     }
     return {
         code: 'INVALID_MOODLE_PATH',
+        reason: 'NOT_FOUND',
         message: `The provided Moodle path does not exist on disk: '${moodlePath}'`
     };
 }
@@ -139,6 +140,7 @@ async function checkDirectoryStat(moodlePath: string): Promise<WebServiceExtract
         if (!stat.isDirectory()) {
             return {
                 code: 'INVALID_MOODLE_PATH',
+                reason: 'NOT_ROOT',
                 message: `The provided Moodle path is a file, not a directory: '${moodlePath}'`
             };
         }
@@ -165,6 +167,7 @@ function classifyReadError(err: unknown, moodlePath: string): WebServiceExtracti
     }
     return {
         code: 'INVALID_MOODLE_PATH',
+        reason: 'NOT_ROOT',
         message: `Cannot read directory at '${moodlePath}': ${nodeErr.message}`
     };
 }
@@ -273,11 +276,13 @@ function formatMultipleMoodlesError(moodlePath: string, subMoodles: string[]): W
     if (subMoodles.length > 1) {
         return {
             code: 'INVALID_MOODLE_PATH',
+            reason: 'MULTIPLE',
             message: `The provided path '${moodlePath}' contains multiple Moodle installations (found: ${subMoodles.join(', ')}). Please specify the exact root directory of the desired Moodle instance.`
         };
     }
     return {
         code: 'INVALID_MOODLE_PATH',
+        reason: 'NOT_ROOT',
         message: `The provided path '${moodlePath}' is not a direct Moodle root. A Moodle codebase was detected in '${path.join(moodlePath, subMoodles[0])}'. Please specify the direct Moodle root directory.`
     };
 }
@@ -298,6 +303,7 @@ async function validateMoodleRootStructure(moodlePath: string): Promise<WebServi
     }
     return {
         code: 'INVALID_MOODLE_PATH',
+        reason: 'NOT_ROOT',
         message: `The provided directory is not a valid Moodle codebase (no version.php found at root): '${moodlePath}'`
     };
 }
@@ -1025,6 +1031,7 @@ function createNoServicesResult(moodlePath: string): ExtractWebserviceResult {
         errors: [
             {
                 code: 'INVALID_MOODLE_PATH',
+                reason: 'NO_SERVICES',
                 message: `The provided directory is not a valid Moodle codebase (no services.php files discovered): ${moodlePath}`
             }
         ]

@@ -275,6 +275,8 @@ export interface WebServiceExtractionError {
     classFile?: string;
     /** Standardized error category code */
     code?: WebServiceErrorCode;
+    /** Why `moodlePath` was rejected, on INVALID_MOODLE_PATH errors */
+    reason?: 'NOT_FOUND' | 'NOT_ROOT' | 'MULTIPLE' | 'NO_SERVICES';
     /** Human-readable explanation of what failed */
     message: string;
     /** Raw underlying error message or stack trace */

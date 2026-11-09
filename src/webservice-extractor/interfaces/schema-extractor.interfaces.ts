@@ -24,11 +24,23 @@ export interface WebServiceExtractionError {
     classFile?: string;
     /** Standardized error category code */
     code?: WebServiceErrorCode;
+    /** Why `moodlePath` was rejected, on INVALID_MOODLE_PATH errors */
+    reason?: InvalidMoodlePathReason;
     /** Human-readable explanation of what failed */
     message: string;
     /** Raw underlying error message or stack trace */
     cause?: string;
 }
+
+/**
+ * Why `moodlePath` was rejected:
+ * - `NOT_FOUND`: it does not exist;
+ * - `NOT_ROOT`: it is not a Moodle root (a file, a folder without version.php, the parent of one
+ *   Moodle codebase, or a folder that cannot be read);
+ * - `MULTIPLE`: it contains several Moodle codebases;
+ * - `NO_SERVICES`: no db/services.php was found in it.
+ */
+export type InvalidMoodlePathReason = 'NOT_FOUND' | 'NOT_ROOT' | 'MULTIPLE' | 'NO_SERVICES';
 
 /**
  * Normalized schema contract for a single extracted Moodle Web Service.

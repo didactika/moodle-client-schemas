@@ -1,3 +1,8 @@
+import {
+    WebServiceExtractionError,
+    InvalidMoodlePathReason
+} from '../../webservice-extractor/interfaces/schema-extractor.interfaces';
+
 /**
  * Standardized error codes for Moodle web service schema generation.
  */
@@ -90,98 +95,106 @@ export function formatError(error: unknown): string {
 }
 
 /**
- * Maps low-level WebServiceExtractionError to standard MoodleGeneratorError.
+ * Extraction error fields the mapping reads.
+ */
+type MappableExtractionError = Pick<WebServiceExtractionError, 'message' | 'serviceName' | 'classname' | 'reason'> & {
+    code?: string;
+};
+
+type ErrorOptionsBuilder = (err: MappableExtractionError, moodlePath?: string) => MoodleGeneratorErrorOptions;
+
+/**
+ * Generator error for each reason of an INVALID_MOODLE_PATH error.
+ */
+const INVALID_PATH_ERRORS: Record<InvalidMoodlePathReason, Omit<MoodleGeneratorErrorOptions, 'details'>> = {
+    NOT_FOUND: {
+        code: 'ERR_MOODLE_PATH_NOT_FOUND',
+        title: 'Moodle Path Not Found',
+        action: 'Verify that the directory specified in "moodlePath" exists on disk.'
+    },
+    NOT_ROOT: {
+        code: 'ERR_MOODLE_PATH_NOT_ROOT',
+        title: 'Invalid Moodle Root Directory',
+        action: 'Set "moodlePath" to the direct root directory of your Moodle installation containing version.php.'
+    },
+    MULTIPLE: {
+        code: 'ERR_MOODLE_PATH_MULTIPLE_INSTANCES',
+        title: 'Multiple Moodle Instances Detected',
+        action: 'Specify the exact subdirectory of the desired Moodle instance in "moodlePath".'
+    },
+    NO_SERVICES: {
+        code: 'ERR_NO_SERVICES_FOUND',
+        title: 'No Web Services Found',
+        action: 'Verify that the Moodle installation is complete and contains standard plugins with db/services.php.'
+    }
+};
+
+/**
+ * Builds the generator error of an INVALID_MOODLE_PATH error, or of an error without a known code.
  *
- * @param {{ code?: string; message: string; serviceName?: string; classname?: string }} err - Raw extraction error
+ * @param {MappableExtractionError} err - Raw extraction error
+ * @returns {MoodleGeneratorErrorOptions} Generator error options
+ */
+const invalidPathError: ErrorOptionsBuilder = (err) => ({
+    ...INVALID_PATH_ERRORS[err.reason ?? 'NOT_ROOT'],
+    details: err.message
+});
+
+/**
+ * Generator error for each extraction error code.
+ */
+const CODE_ERRORS: Record<string, ErrorOptionsBuilder> = {
+    PHP_NOT_FOUND: () => ({
+        code: 'ERR_PHP_NOT_FOUND',
+        title: 'PHP CLI Not Found',
+        details: 'PHP CLI was not found on your system PATH.',
+        action: 'Install PHP 8.0 or higher and ensure the "php" executable is accessible in your system PATH.'
+    }),
+    PHP_VERSION_UNSUPPORTED: (err) => ({
+        code: 'ERR_PHP_VERSION_UNSUPPORTED',
+        title: 'Unsupported PHP Version',
+        details: err.message,
+        action: 'Upgrade your PHP CLI installation to PHP 8.0 or higher.'
+    }),
+    PERMISSION_DENIED: (err, moodlePath) => ({
+        code: 'ERR_MOODLE_PATH_PERMISSION_DENIED',
+        title: 'Moodle Path Permission Denied',
+        details: err.message || `Permission denied when accessing Moodle codebase at '${moodlePath ?? ''}'.`,
+        action: 'Check read and execute permissions for the current user on the specified Moodle directory.'
+    }),
+    SERVICE_NOT_FOUND: (err) => ({
+        code: 'ERR_SERVICE_NOT_FOUND',
+        title: 'Web Service Not Found',
+        details: err.message,
+        action: 'Check the service names and wildcards passed in "services".'
+    }),
+    CLASS_NOT_FOUND: (err) => ({
+        code: 'ERR_CLASS_NOT_FOUND',
+        title: 'Web Service Class Not Found',
+        details: err.message,
+        action: `Verify that the plugin containing class '${err.classname ?? ''}' is installed and autoloadable in Moodle.`
+    }),
+    INTROSPECTION_FAILED: (err) => ({
+        code: 'ERR_INTROSPECTION_FAILED',
+        title: 'Web Service Introspection Failed',
+        details: err.message,
+        action: 'Check PHP error logs or ensure external function parameters and returns methods execute cleanly without fatal errors.'
+    }),
+    INVALID_MOODLE_PATH: invalidPathError
+};
+
+/**
+ * Maps low-level WebServiceExtractionError to standard MoodleGeneratorError. INVALID_MOODLE_PATH
+ * errors are told apart by their `reason`, never by the wording of their message.
+ *
+ * @param {MappableExtractionError} err - Raw extraction error
  * @param {string} [moodlePath] - Target Moodle codebase path
  * @returns {MoodleGeneratorError} Standardized generator error
  */
 export function mapExtractionErrorToGeneratorError(
-    err: { code?: string; message: string; serviceName?: string; classname?: string },
+    err: MappableExtractionError,
     moodlePath?: string
 ): MoodleGeneratorError {
-    switch (err.code) {
-        case 'PHP_NOT_FOUND':
-            return new MoodleGeneratorError({
-                code: 'ERR_PHP_NOT_FOUND',
-                title: 'PHP CLI Not Found',
-                details: 'PHP CLI was not found on your system PATH.',
-                action: 'Install PHP 8.0 or higher and ensure the "php" executable is accessible in your system PATH.'
-            });
-
-        case 'PHP_VERSION_UNSUPPORTED':
-            return new MoodleGeneratorError({
-                code: 'ERR_PHP_VERSION_UNSUPPORTED',
-                title: 'Unsupported PHP Version',
-                details: err.message,
-                action: 'Upgrade your PHP CLI installation to PHP 8.0 or higher.'
-            });
-
-        case 'PERMISSION_DENIED':
-            return new MoodleGeneratorError({
-                code: 'ERR_MOODLE_PATH_PERMISSION_DENIED',
-                title: 'Moodle Path Permission Denied',
-                details: err.message || `Permission denied when accessing Moodle codebase at '${moodlePath ?? ''}'.`,
-                action: 'Check read and execute permissions for the current user on the specified Moodle directory.'
-            });
-
-        case 'SERVICE_NOT_FOUND':
-            return new MoodleGeneratorError({
-                code: 'ERR_SERVICE_NOT_FOUND',
-                title: 'Web Service Not Found',
-                details: err.message,
-                action: 'Check service names or wildcards in the "webservices" array in moodle-client.config.json.'
-            });
-
-        case 'CLASS_NOT_FOUND':
-            return new MoodleGeneratorError({
-                code: 'ERR_CLASS_NOT_FOUND',
-                title: 'Web Service Class Not Found',
-                details: err.message,
-                action: `Verify that the plugin containing class '${err.classname ?? ''}' is installed and autoloadable in Moodle.`
-            });
-
-        case 'INTROSPECTION_FAILED':
-            return new MoodleGeneratorError({
-                code: 'ERR_INTROSPECTION_FAILED',
-                title: 'Web Service Introspection Failed',
-                details: err.message,
-                action: 'Check PHP error logs or ensure external function parameters and returns methods execute cleanly without fatal errors.'
-            });
-
-        case 'INVALID_MOODLE_PATH':
-        default: {
-            const msg = err.message || '';
-            if (msg.includes('multiple Moodle installations')) {
-                return new MoodleGeneratorError({
-                    code: 'ERR_MOODLE_PATH_MULTIPLE_INSTANCES',
-                    title: 'Multiple Moodle Instances Detected',
-                    details: msg,
-                    action: 'Specify the exact subdirectory of the desired Moodle instance in "moodlePath".'
-                });
-            }
-            if (msg.includes('no services.php files discovered')) {
-                return new MoodleGeneratorError({
-                    code: 'ERR_NO_SERVICES_FOUND',
-                    title: 'No Web Services Found',
-                    details: msg,
-                    action: 'Verify that the Moodle installation is complete and contains standard plugins with db/services.php.'
-                });
-            }
-            if (msg.includes('does not exist on disk')) {
-                return new MoodleGeneratorError({
-                    code: 'ERR_MOODLE_PATH_NOT_FOUND',
-                    title: 'Moodle Path Not Found',
-                    details: msg,
-                    action: 'Verify that the directory specified in "moodlePath" exists on disk.'
-                });
-            }
-            return new MoodleGeneratorError({
-                code: 'ERR_MOODLE_PATH_NOT_ROOT',
-                title: 'Invalid Moodle Root Directory',
-                details: msg,
-                action: 'Set "moodlePath" to the direct root directory of your Moodle installation containing version.php.'
-            });
-        }
-    }
+    const build = CODE_ERRORS[err.code ?? ''] ?? invalidPathError;
+    return new MoodleGeneratorError(build(err, moodlePath));
 }

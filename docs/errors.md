@@ -43,6 +43,8 @@ interface WebServiceExtractionError {
     classFile?: string;
     /** Machine-readable category, see below */
     code?: WebServiceErrorCode;
+    /** On INVALID_MOODLE_PATH: "NOT_FOUND" | "NOT_ROOT" | "MULTIPLE" | "NO_SERVICES" */
+    reason?: InvalidMoodlePathReason;
     /** Human-readable explanation */
     message: string;
     /** Underlying error message, when there is one */
@@ -50,8 +52,8 @@ interface WebServiceExtractionError {
 }
 ```
 
-Route on `code`, never on `message`. Messages are meant for people and may change
-between versions. Codes are part of the public API.
+Route on `code` (and `reason`), never on `message`. Messages are meant for people and may
+change between versions. Codes and reasons are part of the public API.
 
 ### Error codes
 
@@ -234,7 +236,7 @@ try {
 
 ```ts
 function mapExtractionErrorToGeneratorError(
-    err: { code?: string; message: string; serviceName?: string; classname?: string },
+    err: Pick<WebServiceExtractionError, "message" | "serviceName" | "classname" | "reason"> & { code?: string },
     moodlePath?: string
 ): MoodleGeneratorError;
 ```
@@ -249,10 +251,10 @@ Use this function to show an extraction error with a title and a recommended act
 | `SERVICE_NOT_FOUND` | `ERR_SERVICE_NOT_FOUND` |
 | `CLASS_NOT_FOUND` | `ERR_CLASS_NOT_FOUND` |
 | `INTROSPECTION_FAILED` | `ERR_INTROSPECTION_FAILED` |
-| `INVALID_MOODLE_PATH`, multiple installations | `ERR_MOODLE_PATH_MULTIPLE_INSTANCES` |
-| `INVALID_MOODLE_PATH`, no `services.php` | `ERR_NO_SERVICES_FOUND` |
-| `INVALID_MOODLE_PATH`, path missing | `ERR_MOODLE_PATH_NOT_FOUND` |
-| `INVALID_MOODLE_PATH`, anything else, or no code | `ERR_MOODLE_PATH_NOT_ROOT` |
+| `INVALID_MOODLE_PATH`, `reason: "MULTIPLE"` | `ERR_MOODLE_PATH_MULTIPLE_INSTANCES` |
+| `INVALID_MOODLE_PATH`, `reason: "NO_SERVICES"` | `ERR_NO_SERVICES_FOUND` |
+| `INVALID_MOODLE_PATH`, `reason: "NOT_FOUND"` | `ERR_MOODLE_PATH_NOT_FOUND` |
+| `INVALID_MOODLE_PATH`, `reason: "NOT_ROOT"` or none, or no code | `ERR_MOODLE_PATH_NOT_ROOT` |
 
 ```ts
 const { errors } = await extractWebservice({ moodlePath: "./moodle" });
