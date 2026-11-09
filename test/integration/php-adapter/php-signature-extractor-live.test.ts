@@ -1,5 +1,6 @@
 import path from 'path';
 import fs from 'fs';
+import os from 'os';
 import { extractWebserviceSignature } from '../../../src/webservice-extractor/adapter/php-signature-extractor';
 
 function getMoodleTestTarget(): { root: string; file: string; classname: string; methodname: string } {
@@ -54,6 +55,35 @@ describe('Integration Test: PHP Signature Extractor Bridge Live Runner', () => {
                 methodname: 'execute'
             })
         ).rejects.toThrow(/Class file not found on disk/);
+    });
+
+    it('loads the class through the Moodle autoloader when the resolved file does not exist', async () => {
+        const moodleCopy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'autoloaded_single_')), 'moodle');
+        fs.cpSync(path.resolve(__dirname, '../../fixtures/mock_moodle'), moodleCopy, { recursive: true });
+        fs.mkdirSync(path.join(moodleCopy, 'local/x'), { recursive: true });
+        fs.writeFileSync(path.join(moodleCopy, 'local/x/externallib.php'), `<?php
+class local_x_extra_external extends \\core_external\\external_api {
+    public static function get_label_parameters() {
+        return new \\core_external\\external_function_parameters([]);
+    }
+
+    public static function get_label_returns() {
+        return new \\core_external\\external_value(PARAM_TEXT, 'Label');
+    }
+}
+`);
+        try {
+            const signature = await extractWebserviceSignature({
+                moodlePath: moodleCopy,
+                classFile: 'local/x_extra/classes/external.php',
+                classname: 'local_x_extra_external',
+                methodname: 'get_label'
+            });
+
+            expect(signature.returns).toMatchObject({ kind: 'value', type: 'text' });
+        } finally {
+            fs.rmSync(path.dirname(moodleCopy), { recursive: true, force: true });
+        }
     });
 
 });

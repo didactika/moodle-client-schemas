@@ -426,6 +426,52 @@ class samplesource_remote_external extends \\core_external\\external_api {
         });
     });
 
+    describe('with a service class that only the Moodle autoloader finds', () => {
+        let moodleCopy: string;
+
+        beforeAll(() => {
+            moodleCopy = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'autoloaded_moodle_')), 'moodle');
+            fs.cpSync(MOCK_MOODLE_DIR, moodleCopy, { recursive: true });
+            const localDir = path.join(moodleCopy, 'local/x');
+            fs.mkdirSync(path.join(localDir, 'db'), { recursive: true });
+            // No classpath: the class name points at local/x_extra, but the class lives in the
+            // externallib.php of local_x, where the Moodle 2.x autoloader of the codebase finds it.
+            fs.writeFileSync(path.join(localDir, 'db/services.php'), `<?php
+$functions = array(
+    'local_x_get_label' => array(
+        'classname'   => 'local_x_extra_external',
+        'methodname'  => 'get_label',
+        'description' => 'Class outside the path its name suggests',
+        'type'        => 'read'
+    )
+);
+`);
+            fs.writeFileSync(path.join(localDir, 'externallib.php'), `<?php
+class local_x_extra_external extends \\core_external\\external_api {
+    public static function get_label_parameters() {
+        return new \\core_external\\external_function_parameters([]);
+    }
+
+    public static function get_label_returns() {
+        return new \\core_external\\external_value(PARAM_TEXT, 'Label');
+    }
+}
+`);
+        });
+
+        afterAll(() => {
+            fs.rmSync(path.dirname(moodleCopy), { recursive: true, force: true });
+        });
+
+        it('loads the class through the Moodle autoloader when the resolved file does not exist', async () => {
+            const { schemas, errors } = await extractWebservice({ moodlePath: moodleCopy, services: ['local_x_get_label'] });
+
+            expect(errors).toEqual([]);
+            expect(schemas.map((s) => s.name)).toEqual(['local_x_get_label']);
+            expect(schemas[0].returns).toMatchObject({ kind: 'value', type: 'text' });
+        });
+    });
+
     describe('with Moodle < 3.8 local and theme plugins, whose types are added outside the plugin types array', () => {
         let moodleCopy: string;
 

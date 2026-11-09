@@ -165,9 +165,12 @@ foreach ($items as $item) {
     try {
         $fullPath = \Didactika\MoodleClientSchemas\Introspection\SignatureIntrospector::assertLoadableFile(
             resolve_service_filepath($CFG, $moodleRoot, $cleanFile),
-            $cleanFile
+            $cleanFile,
+            $class
         );
-        require_once $fullPath;
+        if ($fullPath !== null) {
+            require_once $fullPath;
+        }
         $signature = \Didactika\MoodleClientSchemas\Introspection\SignatureIntrospector::introspect($class, $method);
         while (ob_get_level() > 0) {
             ob_end_clean();

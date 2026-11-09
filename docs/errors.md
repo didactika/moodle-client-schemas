@@ -134,7 +134,7 @@ The service is declared in `db/services.php`, but its code cannot be found.
 | `message` contains | Cause |
 | --- | --- |
 | `Could not resolve class file on disk for class '…'` | No file was found for `classname` (via `classpath`, `classes/` autoloading, subplugins or core subsystems). |
-| `Class file not found on disk` | The resolved path does not exist. |
+| `Class file not found on disk` | The resolved path does not exist, and the Moodle autoloader of the codebase does not find the class either (the message says so). A class the autoloader finds is loaded without that file, as Moodle does for a service without `classpath`. |
 | `Class '…' was not found in the Moodle codebase` | The file loads, but does not define that class. This is usually a typo in `classname` or a namespace mismatch. |
 
 The library does not create a placeholder class in these cases. A missing class is always

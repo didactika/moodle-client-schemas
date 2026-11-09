@@ -175,21 +175,47 @@ class SignatureIntrospector {
     }
 
     /**
-     * Ensures a resolved class file can be loaded, distinguishing missing from unreadable files.
+     * Ensures the service class can be loaded, distinguishing missing from unreadable files. The file
+     * is the one TypeScript resolved by convention; when it does not exist, the class may still be
+     * found by the Moodle autoloader (e.g. a class whose plugin directory TypeScript guessed wrong,
+     * or the externallib.php of the owning component in Moodle 2.x), which is how Moodle loads a
+     * service class without classpath.
      *
      * @param string|null $fullPath Resolved file path, or null when no candidate exists.
      * @param string $displayPath Path shown in error messages.
-     * @return string Readable file path.
-     * @throws IntrospectionException When the file is missing or unreadable.
+     * @param string $className Service class name.
+     * @return string|null Readable file path to require, or null when the autoloader loaded the class.
+     * @throws IntrospectionException When neither the file nor the autoloader provide the class, or the file is unreadable.
      */
-    public static function assertLoadableFile(?string $fullPath, string $displayPath): string {
+    public static function assertLoadableFile(?string $fullPath, string $displayPath, string $className): ?string {
         if ($fullPath === null) {
-            throw new IntrospectionException("Class file not found on disk: {$displayPath}", IntrospectionException::CLASS_NOT_FOUND);
+            self::assertAutoloadable($className, $displayPath);
+            return null;
         }
         if (!is_readable($fullPath)) {
             throw new IntrospectionException("Class file is not readable (permission denied): {$fullPath}", IntrospectionException::PERMISSION_DENIED);
         }
         return $fullPath;
+    }
+
+    /**
+     * Loads a service class whose resolved file does not exist through the Moodle autoloader, without
+     * letting the JIT autoloader synthesize it.
+     *
+     * @param string $className Service class name.
+     * @param string $displayPath Resolved path shown in the error message.
+     * @return void
+     * @throws IntrospectionException When the Moodle autoloader does not find the class either.
+     */
+    private static function assertAutoloadable(string $className, string $displayPath): void {
+        try {
+            self::loadServiceClass($className);
+        } catch (IntrospectionException $e) {
+            throw new IntrospectionException(
+                "Class file not found on disk: {$displayPath}, and the Moodle autoloader does not find class '" . ltrim($className, '\\') . "'",
+                IntrospectionException::CLASS_NOT_FOUND
+            );
+        }
     }
 
     /**

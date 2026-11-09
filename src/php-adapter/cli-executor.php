@@ -148,20 +148,23 @@ foreach ($candidatePaths as $candidate) {
     }
 }
 
+// 9. Load the class with output suppression, from its file or, without one, through the Moodle autoloader
+ob_start();
+
 try {
     $fullPath = \Didactika\MoodleClientSchemas\Introspection\SignatureIntrospector::assertLoadableFile(
         $fullPath,
-        "{$CFG->dirroot}/{$cleanFile}"
+        "{$CFG->dirroot}/{$cleanFile}",
+        $class
     );
 } catch (\Didactika\MoodleClientSchemas\Introspection\IntrospectionException $e) {
     emit_cli_error(2, $e->getMessage(), null, '', 0, $e->getErrorCode());
 }
 
-// 9. Load class file with output suppression
-ob_start();
-
 try {
-    require_once $fullPath;
+    if ($fullPath !== null) {
+        require_once $fullPath;
+    }
 } catch (\Throwable $e) {
     emit_cli_error(3, "Failed to load class file {$fullPath}: " . $e->getMessage(), $e);
 }
